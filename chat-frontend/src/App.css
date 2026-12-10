@@ -194,6 +194,27 @@
   margin-bottom: 22px;
 }
 
+.form-feedback {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  border: 1px solid transparent;
+}
+
+.form-feedback--error {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-danger) 25%, transparent);
+}
+
+.form-feedback--success {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-success) 25%, transparent);
+}
+
 .form-title {
   margin: 0 0 6px;
   font-size: 1.5rem;
@@ -289,12 +310,17 @@
     transform 0.1s ease;
 }
 
-.submit-button:hover {
+.submit-button:hover:not(:disabled) {
   background: var(--color-primary-hover);
 }
 
-.submit-button:active {
+.submit-button:active:not(:disabled) {
   transform: translateY(1px);
+}
+
+.submit-button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
 .form-footer-text {

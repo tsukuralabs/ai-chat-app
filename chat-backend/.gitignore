@@ -1,0 +1,6 @@
+/node_modules/
+
+# Environment variables (files, not folders)
+.env
+.env.*
+!.env.example
