@@ -16,6 +16,8 @@ const themeStyles = {
   '--color-primary': colors.primary,
   '--color-primary-hover': colors.primaryHover,
   '--color-primary-bg': colors.primaryBackground,
+  '--color-success': colors.success,
+  '--color-danger': colors.danger,
   '--color-shadow': colors.shadow,
 } as CSSProperties
 
