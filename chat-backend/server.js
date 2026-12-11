@@ -3,6 +3,8 @@ require('dotenv').config();
 const app = require('./app');
 const sequelize = require('./src/config/db');
 
+const { User, Message } = require('./src/models/associations');
+
 const PORT = process.env.PORT || 4000;
 
 const startServer = async () => {

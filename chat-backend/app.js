@@ -3,6 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 
 const authRouter = require('./src/routes/authRoutes');
+const msgRouter = require('./src/routes/msgRoutes');
+
 const app = express();
 
 app.use(cors());
@@ -18,6 +20,7 @@ app.get("/", (req, res) => {
 });
 
 app.use('/', authRouter);
+app.use('/', msgRouter);
 
 app.use((req, res) => {
     res.status(404).json({ message: "404 - Route Not Found" });
