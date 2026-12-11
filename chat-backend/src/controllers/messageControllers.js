@@ -36,7 +36,7 @@ const sendMsg = async (req, res) => {
         message: newMsg.message,
         userId: newMsg.userId,
         createdAt: newMsg.createdAt,
-      }
+      },
     });
   } catch (err) {
     console.log("sendMsg error:", err.message);
@@ -48,6 +48,50 @@ const sendMsg = async (req, res) => {
   }
 };
 
+const getMsg = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized.",
+      });
+    }
+
+    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 100);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const offset = (page - 1) * limit;
+
+    const messages = await Message.findAll({
+      attributes: ["msgId", "message", "userId", "createdAt"],
+      include: [
+        {
+          model: User,
+          attributes: ["id", "fullName", "photoUrl"],
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+      limit,
+      offset,
+    });
+
+    return res.status(200).json({ 
+        success: true, 
+        data: messages, 
+    });
+
+  } catch (err) {
+    console.log("getMsg error:", err.message);
+    return res.status(500).json({
+      success: false,
+      message: "Server error",
+      err: err.message,
+    });
+  }
+};
+
 module.exports = {
-    sendMsg
+  sendMsg,
+  getMsg,
 };
