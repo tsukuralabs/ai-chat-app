@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { CMButton } from '../components/commonComponents/CMButton'
+import { CMText } from '../components/commonComponents/CMText'
 import { FormField } from '../components/FormField'
 import { LockIcon, MailIcon } from '../components/Icons'
 import { useLogin } from '../customHooks/useLogin'
 
 export function LoginForm() {
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -27,8 +30,18 @@ export function LoginForm() {
     try {
       const response = await login({ emailId, password })
       localStorage.setItem('token', response.token)
+      localStorage.setItem(
+        'user',
+        JSON.stringify(
+          response.user ?? {
+            fullName: emailId.split('@')[0] || 'ChatMate User',
+            emailId,
+          },
+        ),
+      )
       setSuccessMessage(response.message || 'Login successful')
       setPassword('')
+      navigate('/chat', { replace: true })
     } catch (err) {
       setError(
         err instanceof Error
@@ -41,8 +54,12 @@ export function LoginForm() {
   return (
     <form className="auth-form" onSubmit={handleSubmit}>
       <div className="form-header">
-        <h2 className="form-title">Welcome Back</h2>
-        <p className="form-subtitle">Sign in to continue to ChatMate</p>
+        <CMText as="h2" variant="h2" className="form-title">
+          Welcome Back
+        </CMText>
+        <CMText variant="subtitle" className="form-subtitle">
+          Sign in to continue to ChatMate
+        </CMText>
       </div>
 
       {error ? (
@@ -87,13 +104,17 @@ export function LoginForm() {
         />
       </div>
 
-      <button
+      <CMButton
         type="submit"
-        className="submit-button"
-        disabled={loading}
+        variant="primary"
+        size="md"
+        fullWidth
+        loading={loading}
+        loadingText="Logging in..."
+        style={{ marginTop: 20 }}
       >
-        {loading ? 'Logging in...' : 'Login'}
-      </button>
+        Login
+      </CMButton>
 
       <p className="form-footer-text">
         Don&apos;t have an account?{' '}

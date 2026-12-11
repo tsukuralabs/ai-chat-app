@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { CMButton } from '../components/commonComponents/CMButton'
+import { CMText } from '../components/commonComponents/CMText'
 import { FormField } from '../components/FormField'
 import { LockIcon, MailIcon, PhoneIcon, UserIcon } from '../components/Icons'
 import { useSignup } from '../customHooks/useSignup'
 
 export function SignupForm() {
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -36,11 +39,18 @@ export function SignupForm() {
         password,
       })
       localStorage.setItem('token', response.token)
-      if (response.user) {
-        localStorage.setItem('user', JSON.stringify(response.user))
-      }
+      localStorage.setItem(
+        'user',
+        JSON.stringify(
+          response.user ?? {
+            fullName,
+            emailId,
+          },
+        ),
+      )
       setSuccessMessage(response.message || 'User registered successfully.')
       setPassword('')
+      navigate('/chat', { replace: true })
     } catch (err) {
       setError(
         err instanceof Error
@@ -53,8 +63,12 @@ export function SignupForm() {
   return (
     <form className="auth-form" onSubmit={handleSubmit}>
       <div className="form-header">
-        <h2 className="form-title">Create Your Account</h2>
-        <p className="form-subtitle">Get started with ChatMate today</p>
+        <CMText as="h2" variant="h2" className="form-title">
+          Create Your Account
+        </CMText>
+        <CMText variant="subtitle" className="form-subtitle">
+          Get started with ChatMate today
+        </CMText>
       </div>
 
       {error ? (
@@ -126,13 +140,17 @@ export function SignupForm() {
         />
       </div>
 
-      <button
+      <CMButton
         type="submit"
-        className="submit-button"
-        disabled={loading}
+        variant="primary"
+        size="md"
+        fullWidth
+        loading={loading}
+        loadingText="Signing Up..."
+        style={{ marginTop: 20 }}
       >
-        {loading ? 'Signing Up...' : 'Sign Up'}
-      </button>
+        Sign Up
+      </CMButton>
 
       <p className="form-footer-text">
         Already have an account?{' '}
