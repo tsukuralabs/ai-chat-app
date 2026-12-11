@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react'
-import type { AuthUserSummary, ChatMessage, ChatUser } from '../types/chat'
-import { getUserInitials } from './chatData'
+import type {
+  AuthUserSummary,
+  ChatMessage,
+  ChatUser,
+  SocketConnectionStatus,
+} from '../types/chat'
+import { GLOBAL_ROOM_ID, getUserInitials } from './chatData'
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
 import { ChatMateLogoIcon, LogOutIcon, SearchIcon } from '../components/Icons'
@@ -11,18 +16,27 @@ export interface UserSidebarProps {
   messagesByUser: Record<string, ChatMessage[]>
   selectedUserId: string | null
   currentUser: AuthUserSummary
+  connectionStatus: SocketConnectionStatus
   onSelectUser: (user: ChatUser) => void
   onLogout: () => void
 }
 
+const SOCKET_STATUS_LABEL: Record<SocketConnectionStatus, string> = {
+  connected: 'Live',
+  connecting: 'Connecting',
+  disconnected: 'Offline',
+  error: 'Error',
+}
+
 /**
- * Sidebar displaying available chat users, latest message previews, and search.
+ * Sidebar displaying the live ChatMate room, active participants, and search.
  */
 export function UserSidebar({
   users,
   messagesByUser,
   selectedUserId,
   currentUser,
+  connectionStatus,
   onSelectUser,
   onLogout,
 }: UserSidebarProps) {
@@ -48,6 +62,12 @@ export function UserSidebar({
           <CMText as="span" variant="h3" weight="bold">
             ChatMate
           </CMText>
+          <span
+            className={`user-sidebar__conn-pill user-sidebar__conn-pill--${connectionStatus}`}
+            title={`Socket status: ${SOCKET_STATUS_LABEL[connectionStatus]}`}
+          >
+            {SOCKET_STATUS_LABEL[connectionStatus]}
+          </span>
         </div>
 
         <CMButton
@@ -68,8 +88,8 @@ export function UserSidebar({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search people..."
-            aria-label="Search people"
+            placeholder="Search rooms or people..."
+            aria-label="Search rooms or people"
             className="user-sidebar__search-input"
           />
         </label>
@@ -77,7 +97,7 @@ export function UserSidebar({
 
       <div className="user-sidebar__section-label">
         <CMText variant="caption" weight="semibold" color="secondary">
-          DIRECT MESSAGES
+          CONVERSATIONS
         </CMText>
         <CMText variant="caption" color="secondary">
           {filteredUsers.length}
@@ -88,15 +108,29 @@ export function UserSidebar({
         {filteredUsers.length === 0 ? (
           <div className="user-sidebar__empty">
             <CMText variant="body" color="secondary" align="center">
-              No matching users found.
+              No matching conversations found.
             </CMText>
           </div>
         ) : (
           filteredUsers.map((user) => {
             const isActive = user.id === selectedUserId
-            const thread = messagesByUser[user.id] ?? []
+            const thread =
+              messagesByUser[user.id] ??
+              (user.id === GLOBAL_ROOM_ID
+                ? (messagesByUser[GLOBAL_ROOM_ID] ?? [])
+                : [])
             const lastMessage = thread[thread.length - 1]
             const unreadCount = user.unreadCount ?? 0
+
+            const previewText = lastMessage
+              ? `${
+                  lastMessage.isOwn
+                    ? 'You: '
+                    : user.isRoom && lastMessage.senderName
+                      ? `${lastMessage.senderName}: `
+                      : ''
+                }${lastMessage.text}`
+              : user.lastSeen || user.role || user.emailId
 
             return (
               <button
@@ -132,9 +166,7 @@ export function UserSidebar({
 
                   <div className="user-sidebar__item-row">
                     <CMText variant="caption" color="secondary" truncate>
-                      {lastMessage
-                        ? `${lastMessage.isOwn ? 'You: ' : ''}${lastMessage.text}`
-                        : user.role || user.emailId}
+                      {previewText}
                     </CMText>
                     {unreadCount > 0 ? (
                       <span className="user-sidebar__unread">{unreadCount}</span>

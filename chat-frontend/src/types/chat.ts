@@ -1,10 +1,18 @@
 export type UserPresenceStatus = 'online' | 'away' | 'offline'
 
+export type SocketConnectionStatus =
+  | 'connecting'
+  | 'connected'
+  | 'disconnected'
+  | 'error'
+
 export interface ChatUser {
   id: string
   fullName: string
   emailId: string
   role?: string
+  photoUrl?: string | null
+  isRoom?: boolean
   status: UserPresenceStatus
   lastSeen?: string
   unreadCount?: number
@@ -12,9 +20,13 @@ export interface ChatUser {
 
 export interface ChatMessage {
   id: string
+  msgId?: number
   senderId: string
+  senderName?: string
+  senderPhotoUrl?: string | null
   text: string
   timestamp: string
+  createdAt?: string
   isOwn: boolean
 }
 
@@ -22,4 +34,43 @@ export interface AuthUserSummary {
   id?: number | string
   fullName: string
   emailId: string
+}
+
+export interface BackendMessageUser {
+  id: number
+  fullName: string
+  photoUrl?: string | null
+}
+
+export interface BackendMessage {
+  msgId: number
+  message: string
+  userId: number
+  createdAt: string
+  User?: BackendMessageUser | null
+}
+
+export interface GetMessagesResponse {
+  success: boolean
+  data: BackendMessage[]
+  message?: string
+  err?: string
+}
+
+export interface SendMessageResponse {
+  success: boolean
+  message: string
+  data?: Omit<BackendMessage, 'User'>
+  err?: string
+}
+
+export interface HealthResponse {
+  message: string
+  success: boolean
+}
+
+export interface SocketAckResponse<T = BackendMessage> {
+  success: boolean
+  data?: T
+  message?: string
 }
