@@ -1,13 +1,14 @@
-const validateSendMsg = (req) => {
+const validateSendMsg = (body = {}) => {
+  const source = body?.body && typeof body.body === "object" ? body.body : body;
+  const { message } = source || {};
 
-    const { message } = req.body;
+  if (!message || typeof message !== "string") {
+    throw new Error("Invalid msg credentials");
+  }
 
-    if (!message) {
-        throw new Error('Invalid msg credentials');
-    }
-
+  return { message };
 };
 
 module.exports = {
-    validateSendMsg
+  validateSendMsg,
 };

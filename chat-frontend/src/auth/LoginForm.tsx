@@ -6,6 +6,7 @@ import { CMText } from '../components/commonComponents/CMText'
 import { FormField } from '../components/FormField'
 import { LockIcon, MailIcon } from '../components/Icons'
 import { useLogin } from '../customHooks/useLogin'
+import { parseJwtUserId } from '../utils/auth'
 
 export function LoginForm() {
   const navigate = useNavigate()
@@ -30,10 +31,12 @@ export function LoginForm() {
     try {
       const response = await login({ emailId, password })
       localStorage.setItem('token', response.token)
+      const tokenUserId = parseJwtUserId(response.token)
       localStorage.setItem(
         'user',
         JSON.stringify(
           response.user ?? {
+            id: tokenUserId,
             fullName: emailId.split('@')[0] || 'ChatMate User',
             emailId,
           },

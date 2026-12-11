@@ -1,134 +1,109 @@
-import type { ChatMessage, ChatUser } from '../types/chat'
+import type {
+  BackendMessage,
+  ChatMessage,
+  ChatUser,
+  SocketConnectionStatus,
+} from '../types/chat'
 
-export const INITIAL_CHAT_USERS: ChatUser[] = [
-  {
-    id: 'user-1',
-    fullName: 'Aarav Sharma',
-    emailId: 'aarav.sharma@chatmate.app',
-    role: 'Product Designer',
-    status: 'online',
-    lastSeen: 'Active now',
-    unreadCount: 2,
-  },
-  {
-    id: 'user-2',
-    fullName: 'Priya Nair',
-    emailId: 'priya.nair@chatmate.app',
-    role: 'Frontend Engineer',
-    status: 'online',
-    lastSeen: 'Active now',
-    unreadCount: 0,
-  },
-  {
-    id: 'user-3',
-    fullName: 'Kabir Mehta',
-    emailId: 'kabir.mehta@chatmate.app',
-    role: 'Backend Architect',
-    status: 'away',
-    lastSeen: 'Last seen 14m ago',
-    unreadCount: 1,
-  },
-  {
-    id: 'user-4',
-    fullName: 'Sneha Verma',
-    emailId: 'sneha.verma@chatmate.app',
-    role: 'QA Lead',
-    status: 'offline',
-    lastSeen: 'Last seen yesterday',
-    unreadCount: 0,
-  },
-  {
-    id: 'user-5',
-    fullName: 'Rohan Kapoor',
-    emailId: 'rohan.kapoor@chatmate.app',
-    role: 'Mobile Developer',
-    status: 'online',
-    lastSeen: 'Active now',
-    unreadCount: 0,
-  },
-]
+export const GLOBAL_ROOM_ID = 'global'
 
-export const INITIAL_MESSAGES_BY_USER: Record<string, ChatMessage[]> = {
-  'user-1': [
-    {
-      id: 'm-101',
-      senderId: 'user-1',
-      text: 'Hey! Did you get a chance to check the updated ChatMate sidebar layout?',
-      timestamp: '10:12 AM',
-      isOwn: false,
-    },
-    {
-      id: 'm-102',
-      senderId: 'me',
-      text: 'Yes, looking at it now. The indigo accent and clean spacing feel super crisp.',
-      timestamp: '10:15 AM',
-      isOwn: true,
-    },
-    {
-      id: 'm-103',
-      senderId: 'user-1',
-      text: 'Awesome! Let me know once the chat header is hooked up.',
-      timestamp: '10:17 AM',
-      isOwn: false,
-    },
-    {
-      id: 'm-104',
-      senderId: 'user-1',
-      text: 'Also, are we syncing for the design review at 3 PM?',
-      timestamp: '10:18 AM',
-      isOwn: false,
-    },
-  ],
-  'user-2': [
-    {
-      id: 'm-201',
-      senderId: 'me',
-      text: 'Hi Priya, pushed the common CMText and CMButton components.',
-      timestamp: '9:30 AM',
-      isOwn: true,
-    },
-    {
-      id: 'm-202',
-      senderId: 'user-2',
-      text: 'Nice! I will reuse them in the settings modal next.',
-      timestamp: '9:42 AM',
-      isOwn: false,
-    },
-  ],
-  'user-3': [
-    {
-      id: 'm-301',
-      senderId: 'user-3',
-      text: 'Auth endpoints are running on port 4000. Ready when you test WebSockets.',
-      timestamp: 'Yesterday',
-      isOwn: false,
-    },
-  ],
-  'user-4': [
-    {
-      id: 'm-401',
-      senderId: 'me',
-      text: 'Login and signup validation tests passed on Chrome and Safari.',
-      timestamp: 'Yesterday',
-      isOwn: true,
-    },
-    {
-      id: 'm-402',
-      senderId: 'user-4',
-      text: 'Great, I marked those cases green in our release checklist.',
-      timestamp: 'Yesterday',
-      isOwn: false,
-    },
-  ],
-  'user-5': [
-    {
-      id: 'm-501',
-      senderId: 'user-5',
-      text: 'Welcome to ChatMate! Ping me anytime if you want to test mobile breakpoints.',
-      timestamp: 'Mon',
-      isOwn: false,
-    },
-  ],
+export function createGlobalRoomUser(
+  connectionStatus: SocketConnectionStatus,
+): ChatUser {
+  const statusMap: Record<SocketConnectionStatus, ChatUser['status']> = {
+    connected: 'online',
+    connecting: 'away',
+    disconnected: 'offline',
+    error: 'offline',
+  }
+
+  const labelMap: Record<SocketConnectionStatus, string> = {
+    connected: 'Live via Socket.IO',
+    connecting: 'Connecting to Socket.IO...',
+    disconnected: 'Socket disconnected',
+    error: 'Socket connection error',
+  }
+
+  return {
+    id: GLOBAL_ROOM_ID,
+    fullName: 'ChatMate Global',
+    emailId: 'All connected users',
+    role: 'Live Room',
+    isRoom: true,
+    status: statusMap[connectionStatus],
+    lastSeen: labelMap[connectionStatus],
+    unreadCount: 0,
+  }
+}
+
+export function formatMessageTime(isoDate?: string): string {
+  if (!isoDate) {
+    return new Date().toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+  }
+
+  const parsed = new Date(isoDate)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+
+  return parsed.toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+export function mapBackendMessageToChatMessage(
+  msg: BackendMessage,
+  currentUserId?: number | string,
+  currentUserName?: string,
+): ChatMessage {
+  const isOwn =
+    currentUserId !== undefined &&
+    String(msg.userId) === String(currentUserId)
+
+  const senderName =
+    msg.User?.fullName ||
+    (isOwn ? currentUserName || 'You' : `User #${msg.userId}`)
+
+  return {
+    id: String(msg.msgId),
+    msgId: msg.msgId,
+    senderId: String(msg.userId),
+    senderName,
+    senderPhotoUrl: msg.User?.photoUrl ?? null,
+    text: msg.message,
+    timestamp: formatMessageTime(msg.createdAt),
+    createdAt: msg.createdAt,
+    isOwn,
+  }
+}
+
+export function mergeChatMessages(
+  existing: ChatMessage[],
+  incoming: ChatMessage[],
+): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>()
+
+  for (const msg of existing) {
+    byId.set(msg.id, msg)
+  }
+
+  for (const msg of incoming) {
+    const prev = byId.get(msg.id)
+    byId.set(msg.id, prev ? { ...prev, ...msg } : msg)
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.createdAt && b.createdAt) {
+      const diff =
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      if (diff !== 0) return diff
+    }
+    return (a.msgId ?? 0) - (b.msgId ?? 0)
+  })
 }
 
 export function getUserInitials(fullName: string): string {
