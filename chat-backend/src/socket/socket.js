@@ -2,7 +2,15 @@ const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
 const { Message, User } = require("../models/associations");
 
+const MAX_MESSAGE_LENGTH = 2000;
+const MESSAGE_COOLDOWN_MS = 300;
+
 const initSocket = (server) => {
+  
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET environment variable is required");
+  }
+
   const io = new Server(server, {
     cors: {
       origin: process.env.CLIENT_URL || "http://localhost:5173",
@@ -10,32 +18,8 @@ const initSocket = (server) => {
     },
   });
 
-  // Authenticate every socket connection
-  //   io.use((socket, next) => {
-  //     try {
-  //       // Supports either auth.token or an HTTP-only cookie named "token"
-  //       let token = socket.handshake.auth?.token;
-
-  //       if (!token && socket.handshake.headers.cookie) {
-  //         const match = socket.handshake.headers.cookie
-  //           .split("; ")
-  //           .find((c) => c.startsWith("token="));
-  //         token = match ? match.split("=")[1] : null;
-  //       }
-
-  //       if (!token) {
-  //         return next(new Error("Unauthorized"));
-  //       }
-
-  //       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-  //       socket.user = decoded; // expects { id, ... }
-  //       next();
-  //     } catch (err) {
-  //       next(new Error("Unauthorized"));
-  //     }
-  //   });
-
-  io.use((socket, next) => {
+  // Authenticate & load user profile --> once on connection.
+  io.use(async (socket, next) => {
     try {
       const authHeader = socket.handshake.headers?.authorization;
       const token =
@@ -47,7 +31,22 @@ const initSocket = (server) => {
       }
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      socket.user = decoded; // expects { id, ... }
+      // socket.user = decoded; // expects { id, ... }
+
+      if (!decoded.id) {
+        return next(new Error("Unauthorized"));
+      }
+
+      const user = await User.findByPk(decoded.id, {
+        attributes: ["id", "fullName", "photoUrl"],
+      });
+
+      if (!user) {
+        return next(new Error("Unauthorized"));
+      }
+
+      socket.user = user.get({ plain: true });
+
       next();
     } catch (err) {
       next(new Error("Unauthorized"));
@@ -56,26 +55,42 @@ const initSocket = (server) => {
 
   io.on("connection", (socket) => {
     console.log("User connected:", socket.user.id);
+    let lastMessageAt = 0;
 
     socket.on("send_message", async (payload, callback) => {
+      const ack = typeof callback === "function" ? callback : () => {};
+
       try {
+        const now = Date.now();
+        if (now - lastMessageAt < MESSAGE_COOLDOWN_MS) {
+          return ack({
+            success: false,
+            message: "You are sending messages too quickly.",
+          });
+        }
+
         const trimmedMessage =
           typeof payload?.message === "string" ? payload.message.trim() : "";
 
         if (!trimmedMessage) {
-          return callback?.({
+          return ack({
             success: false,
             message: "Message is required.",
           });
         }
 
+        if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
+          return ack({
+            success: false,
+            message: `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters.`,
+          });
+        }
+
+        lastMessageAt = now;
+
         const newMsg = await Message.create({
           message: trimmedMessage,
           userId: socket.user.id,
-        });
-
-        const sender = await User.findByPk(socket.user.id, {
-          attributes: ["id", "fullName", "photoUrl"],
         });
 
         const msgData = {
@@ -83,16 +98,16 @@ const initSocket = (server) => {
           message: newMsg.message,
           userId: newMsg.userId,
           createdAt: newMsg.createdAt,
-          User: sender,
+          User: socket.user,
         };
 
-        // Broadcast live to all connected users
-        io.emit("new_message", msgData);
+        // Send to all other connected users (sender gets it via ack)
+        socket.broadcast.emit("new_message", msgData);
 
-        callback?.({ success: true, data: msgData });
+        ack({ success: true, data: msgData });
       } catch (err) {
         console.error("socket send_message error:", err.message);
-        callback?.({ success: false, message: "Server error" });
+        ack({ success: false, message: "Server error" });
       }
     });
 
