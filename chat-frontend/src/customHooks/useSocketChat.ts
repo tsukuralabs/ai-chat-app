@@ -1,33 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { createChatSocket } from '../socket/socketClient'
-import type {
-  BackendMessage,
-  SocketAckResponse,
-  SocketConnectionStatus,
-} from '../types/chat'
+import type { IncomingRoomMessage, SocketConnectionStatus } from '../types/chat'
 
 interface UseSocketChatOptions {
   token: string | null
-  onNewMessage?: (message: BackendMessage) => void
+  onRoomMessage?: (message: IncomingRoomMessage) => void
 }
-
-const SOCKET_ACK_TIMEOUT_MS = 10000
 
 export const useSocketChat = ({
   token,
-  onNewMessage,
+  onRoomMessage,
 }: UseSocketChatOptions) => {
   const socketRef = useRef<Socket | null>(null)
-  const onNewMessageRef = useRef(onNewMessage)
+  const onRoomMessageRef = useRef(onRoomMessage)
   const [rawStatus, setRawStatus] = useState<SocketConnectionStatus>(() =>
     token ? 'connecting' : 'disconnected',
   )
   const [socketError, setSocketError] = useState<string | null>(null)
 
   useEffect(() => {
-    onNewMessageRef.current = onNewMessage
-  }, [onNewMessage])
+    onRoomMessageRef.current = onRoomMessage
+  }, [onRoomMessage])
 
   useEffect(() => {
     if (!token) {
@@ -53,20 +47,20 @@ export const useSocketChat = ({
       setSocketError(err.message || 'Socket connection failed.')
     }
 
-    const handleNewMessage = (payload: BackendMessage) => {
-      onNewMessageRef.current?.(payload)
+    const handleRoomMessage = (payload: IncomingRoomMessage) => {
+      onRoomMessageRef.current?.(payload)
     }
 
     socket.on('connect', handleConnect)
     socket.on('disconnect', handleDisconnect)
     socket.on('connect_error', handleConnectError)
-    socket.on('new_message', handleNewMessage)
+    socket.on('new-msg', handleRoomMessage)
 
     return () => {
       socket.off('connect', handleConnect)
       socket.off('disconnect', handleDisconnect)
       socket.off('connect_error', handleConnectError)
-      socket.off('new_message', handleNewMessage)
+      socket.off('new-msg', handleRoomMessage)
       socket.disconnect()
       if (socketRef.current === socket) {
         socketRef.current = null
@@ -78,38 +72,48 @@ export const useSocketChat = ({
     ? rawStatus
     : 'disconnected'
 
-  const sendMessage = useCallback(
-    (message: string): Promise<BackendMessage> => {
-      return new Promise((resolve, reject) => {
-        const socket = socketRef.current
-        if (!socket || !socket.connected) {
-          reject(new Error('Socket is not connected.'))
-          return
-        }
+  const joinRoom = useCallback((roomName: string): boolean => {
+    const trimmedRoom = roomName.trim()
+    const socket = socketRef.current
+    if (!trimmedRoom || !socket || !socket.connected) {
+      return false
+    }
 
-        let settled = false
-        const timer = window.setTimeout(() => {
-          if (!settled) {
-            settled = true
-            reject(new Error('Message send timed out.'))
-          }
-        }, SOCKET_ACK_TIMEOUT_MS)
+    socket.emit('join-room', trimmedRoom)
+    return true
+  }, [])
 
-        socket.emit(
-          'send_message',
-          { message },
-          (response?: SocketAckResponse<BackendMessage>) => {
-            if (settled) return
-            settled = true
-            window.clearTimeout(timer)
+  const leaveRoom = useCallback((roomName: string): void => {
+    const trimmedRoom = roomName.trim()
+    const socket = socketRef.current
+    if (!trimmedRoom || !socket || !socket.connected) {
+      return
+    }
 
-            if (response?.success && response.data) {
-              resolve(response.data)
-            } else {
-              reject(new Error(response?.message || 'Failed to send message.'))
-            }
-          },
-        )
+    socket.emit('leave-room', trimmedRoom)
+  }, [])
+
+  const sendRoomMessage = useCallback(
+    (roomName: string, message: string): void => {
+      const trimmedRoom = roomName.trim()
+      const trimmedMessage = message.trim()
+      const socket = socketRef.current
+
+      if (!socket || !socket.connected) {
+        throw new Error('Socket is not connected.')
+      }
+
+      if (!trimmedRoom) {
+        throw new Error('Room ID is required.')
+      }
+
+      if (!trimmedMessage) {
+        throw new Error('Message cannot be empty.')
+      }
+
+      socket.emit('new-msg', {
+        roomName: trimmedRoom,
+        message: trimmedMessage,
       })
     },
     [],
@@ -125,7 +129,9 @@ export const useSocketChat = ({
     connectionStatus,
     socketError: token ? socketError : null,
     isConnected: connectionStatus === 'connected',
-    sendMessage,
+    joinRoom,
+    leaveRoom,
+    sendRoomMessage,
     disconnect,
   }
 }

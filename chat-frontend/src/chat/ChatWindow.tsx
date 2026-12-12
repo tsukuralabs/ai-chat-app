@@ -15,38 +15,28 @@ export interface ChatWindowProps {
   selectedUser: ChatUser | null
   messages: ChatMessage[]
   connectionStatus: SocketConnectionStatus
-  loadingHistory?: boolean
   sendingMessage?: boolean
-  historyError?: string | null
-  historyErrorStatus?: number | null
   sendError?: string | null
   socketError?: string | null
-  hasMoreHistory?: boolean
   onSendMessage: (text: string) => Promise<void> | void
-  onRetryHistory?: () => void
-  onLoadOlderHistory?: () => void
+  onLeaveRoom?: (roomId: string) => void
   onDismissSendError?: () => void
   onBack?: () => void
 }
 
 /**
- * Chat conversation view specific to the selected user or live room,
+ * Chat conversation view for the selected personal room,
  * including header, message thread, status banners, and message composer.
  */
 export function ChatWindow({
   selectedUser,
   messages,
   connectionStatus,
-  loadingHistory = false,
   sendingMessage = false,
-  historyError = null,
-  historyErrorStatus = null,
   sendError = null,
   socketError = null,
-  hasMoreHistory = false,
   onSendMessage,
-  onRetryHistory,
-  onLoadOlderHistory,
+  onLeaveRoom,
   onDismissSendError,
   onBack,
 }: ChatWindowProps) {
@@ -64,10 +54,10 @@ export function ChatWindow({
         <div className="chat-window__empty-card">
           <ChatIllustration className="chat-window__empty-illustration" />
           <CMText as="h2" variant="h2" align="center">
-            Select a conversation
+            Start a personal chat
           </CMText>
           <CMText variant="subtitle" align="center">
-            Choose a room or participant from the sidebar to open the chat.
+            Enter a user email in the sidebar to create or join a personal room.
           </CMText>
         </div>
       </section>
@@ -83,11 +73,7 @@ export function ChatWindow({
     await onSendMessage(trimmed)
   }
 
-  const showHistoryNotice = Boolean(historyError)
-  const historyNoticeText =
-    historyErrorStatus === 401
-      ? 'Message history API (/getMessage) returned 401 Unauthorized. Live Socket.IO messages are still active.'
-      : historyError
+  const roomId = selectedUser.roomId ?? selectedUser.id
 
   return (
     <section
@@ -107,6 +93,9 @@ export function ChatWindow({
             {selectedUser.emailId}
           </CMText>
           <CMText variant="caption" color="secondary">
+            Room ID: {roomId}
+          </CMText>
+          <CMText variant="caption" color="secondary">
             Socket: {connectionStatus}
           </CMText>
           {selectedUser.role ? (
@@ -118,28 +107,21 @@ export function ChatWindow({
       ) : null}
 
       {socketError ? (
-        <div className="chat-window__status-banner chat-window__status-banner--error" role="alert">
+        <div
+          className="chat-window__status-banner chat-window__status-banner--error"
+          role="alert"
+        >
           <CMText variant="caption" color="danger">
             Socket error: {socketError}
           </CMText>
         </div>
       ) : null}
 
-      {showHistoryNotice ? (
-        <div className="chat-window__status-banner" role="status">
-          <CMText variant="caption" color="secondary">
-            {historyNoticeText}
-          </CMText>
-          {onRetryHistory ? (
-            <CMButton variant="ghost" size="sm" onClick={onRetryHistory}>
-              Retry
-            </CMButton>
-          ) : null}
-        </div>
-      ) : null}
-
       {sendError ? (
-        <div className="chat-window__status-banner chat-window__status-banner--error" role="alert">
+        <div
+          className="chat-window__status-banner chat-window__status-banner--error"
+          role="alert"
+        >
           <CMText variant="caption" color="danger">
             {sendError}
           </CMText>
@@ -155,34 +137,25 @@ export function ChatWindow({
         <div className="chat-window__thread-toolbar">
           <div className="chat-window__date-pill">
             <CMText variant="caption" color="secondary" weight="medium">
-              {selectedUser.isRoom
-                ? 'Live Socket.IO room'
-                : `Messages from ${selectedUser.fullName}`}
+              Personal room · {roomId}
             </CMText>
           </div>
 
-          {selectedUser.isRoom && hasMoreHistory && onLoadOlderHistory ? (
+          {onLeaveRoom ? (
             <CMButton
               variant="ghost"
               size="sm"
-              loading={loadingHistory}
-              loadingText="Loading..."
-              onClick={onLoadOlderHistory}
+              onClick={() => onLeaveRoom(roomId)}
             >
-              Load older
+              Leave room
             </CMButton>
           ) : null}
         </div>
 
-        {loadingHistory && messages.length === 0 ? (
+        {messages.length === 0 ? (
           <CMText variant="body" color="secondary" align="center">
-            Loading messages...
-          </CMText>
-        ) : messages.length === 0 ? (
-          <CMText variant="body" color="secondary" align="center">
-            {selectedUser.isRoom
-              ? 'No messages yet. Send a message below to start chatting live!'
-              : `No messages from ${selectedUser.fullName} yet.`}
+            No messages in this personal room yet. Send a message to start
+            chatting!
           </CMText>
         ) : (
           messages.map((message) => (
@@ -194,7 +167,7 @@ export function ChatWindow({
                   : 'chat-message-row--incoming'
               }`}
             >
-              {!message.isOwn && selectedUser.isRoom && message.senderName ? (
+              {!message.isOwn && message.senderName ? (
                 <CMText
                   as="span"
                   variant="caption"
@@ -239,11 +212,7 @@ export function ChatWindow({
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={
-            selectedUser.isRoom
-              ? 'Message ChatMate Global...'
-              : 'Send a message to ChatMate Global...'
-          }
+          placeholder={`Message ${selectedUser.emailId}...`}
           aria-label={`Message ${selectedUser.fullName}`}
           className="chat-window__input"
         />

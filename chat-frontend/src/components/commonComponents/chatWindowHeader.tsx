@@ -1,5 +1,5 @@
 import type { ChatUser, UserPresenceStatus } from '../../types/chat'
-import { getUserInitials } from '../../chat/chatData'
+import { getUserInitials } from '../../utils/chat'
 import {
   ArrowLeftIcon,
   InfoIcon,

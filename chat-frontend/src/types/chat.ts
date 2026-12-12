@@ -13,6 +13,8 @@ export interface ChatUser {
   role?: string
   photoUrl?: string | null
   isRoom?: boolean
+  roomId?: string
+  isPersonalRoom?: boolean
   status: UserPresenceStatus
   lastSeen?: string
   unreadCount?: number
@@ -47,7 +49,23 @@ export interface BackendMessage {
   message: string
   userId: number
   createdAt: string
+  roomName?: string
   User?: BackendMessageUser | null
+}
+
+export interface RoomMessagePayload {
+  roomName: string
+  message: string
+}
+
+export interface IncomingRoomMessage {
+  username?: string
+  fullName?: string
+  userId?: number | string
+  roomName?: string
+  message: string
+  createdAt?: string
+  msgId?: number
 }
 
 export interface GetMessagesResponse {

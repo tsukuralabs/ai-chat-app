@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import type {
   AuthUserSummary,
   ChatMessage,
   ChatUser,
   SocketConnectionStatus,
 } from '../types/chat'
-import { GLOBAL_ROOM_ID, getUserInitials } from './chatData'
+import { getUserInitials, isValidEmail } from '../utils/chat'
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
 import { ChatMateLogoIcon, LogOutIcon, SearchIcon } from '../components/Icons'
@@ -17,7 +18,10 @@ export interface UserSidebarProps {
   selectedUserId: string | null
   currentUser: AuthUserSummary
   connectionStatus: SocketConnectionStatus
+  roomError?: string | null
   onSelectUser: (user: ChatUser) => void
+  onJoinRoomByEmail: (email: string) => boolean
+  onClearRoomError?: () => void
   onLogout: () => void
 }
 
@@ -37,7 +41,10 @@ export function UserSidebar({
   selectedUserId,
   currentUser,
   connectionStatus,
+  roomError = null,
   onSelectUser,
+  onJoinRoomByEmail,
+  onClearRoomError,
   onLogout,
 }: UserSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('')
@@ -53,6 +60,22 @@ export function UserSidebar({
         (user.role?.toLowerCase().includes(query) ?? false),
     )
   }, [searchQuery, users])
+
+  const trimmedQuery = searchQuery.trim()
+  const canJoinEmail = isValidEmail(trimmedQuery)
+
+  const handleJoinRoom = () => {
+    if (!trimmedQuery) return
+    const joined = onJoinRoomByEmail(trimmedQuery)
+    if (joined) {
+      setSearchQuery('')
+    }
+  }
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    handleJoinRoom()
+  }
 
   return (
     <aside className="user-sidebar" aria-label="Chat users">
@@ -81,19 +104,45 @@ export function UserSidebar({
         </CMButton>
       </div>
 
-      <div className="user-sidebar__search">
-        <label className="user-sidebar__search-box">
-          <SearchIcon width={16} height={16} />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search rooms or people..."
-            aria-label="Search rooms or people"
-            className="user-sidebar__search-input"
-          />
-        </label>
-      </div>
+      <form className="user-sidebar__search" onSubmit={handleSearchSubmit}>
+        <div className="user-sidebar__search-row">
+          <label className="user-sidebar__search-box">
+            <SearchIcon width={16} height={16} />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                if (roomError) {
+                  onClearRoomError?.()
+                }
+              }}
+              placeholder="Enter user email to join room..."
+              aria-label="Search conversations or enter user email"
+              className="user-sidebar__search-input"
+            />
+          </label>
+          <CMButton
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={!trimmedQuery}
+            className="user-sidebar__join-btn"
+          >
+            Join
+          </CMButton>
+        </div>
+        {roomError ? (
+          <CMText
+            variant="caption"
+            color="danger"
+            role="alert"
+            className="user-sidebar__search-error"
+          >
+            {roomError}
+          </CMText>
+        ) : null}
+      </form>
 
       <div className="user-sidebar__section-label">
         <CMText variant="caption" weight="semibold" color="secondary">
@@ -107,18 +156,32 @@ export function UserSidebar({
       <div className="user-sidebar__list" role="list">
         {filteredUsers.length === 0 ? (
           <div className="user-sidebar__empty">
-            <CMText variant="body" color="secondary" align="center">
-              No matching conversations found.
-            </CMText>
+            {canJoinEmail ? (
+              <div className="user-sidebar__empty-action">
+                <CMText variant="body" color="secondary" align="center">
+                  Start a personal room with {trimmedQuery.toLowerCase()}
+                </CMText>
+                <CMButton
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleJoinRoom}
+                >
+                  Join personal room
+                </CMButton>
+              </div>
+            ) : (
+              <CMText variant="body" color="secondary" align="center">
+                {trimmedQuery
+                  ? 'No matching personal rooms found. Enter a valid email above to join one.'
+                  : 'No personal rooms yet. Enter a user email above to start a personal chat.'}
+              </CMText>
+            )}
           </div>
         ) : (
           filteredUsers.map((user) => {
             const isActive = user.id === selectedUserId
-            const thread =
-              messagesByUser[user.id] ??
-              (user.id === GLOBAL_ROOM_ID
-                ? (messagesByUser[GLOBAL_ROOM_ID] ?? [])
-                : [])
+            const thread = messagesByUser[user.id] ?? []
             const lastMessage = thread[thread.length - 1]
             const unreadCount = user.unreadCount ?? 0
 
