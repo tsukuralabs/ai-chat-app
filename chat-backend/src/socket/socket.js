@@ -1,6 +1,7 @@
 const createSocketServer = require("./index");
 const socketAuth = require("./middlewares/socketAuth");
 const registerMessageHandlers = require("./handlers/messageHandlers");
+const createRoomChat = require("./handlers/roomChatHandler");
 
 const initSocket = (server) => {
   if (!process.env.JWT_SECRET) {
@@ -15,6 +16,7 @@ const initSocket = (server) => {
     console.log("User connected:", socket.user.id);
 
     registerMessageHandlers(io, socket);
+    createRoomChat(io, socket);
 
     socket.on("disconnect", () => {
       console.log("User disconnected:", socket.user.id);

@@ -1,4 +1,5 @@
 /node_modules/
+socket.md
 
 # Environment variables (files, not folders)
 .env
