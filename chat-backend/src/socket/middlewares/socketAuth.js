@@ -20,7 +20,7 @@ const socketAuth = async (socket, next) => {
     }
 
     const user = await User.findByPk(decoded.id, {
-      attributes: ["id", "fullName", "photoUrl"],
+      attributes: ["id", "fullName", "emailId", "photoUrl"],
     });
 
     if (!user) {

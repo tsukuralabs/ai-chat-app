@@ -1,11 +1,25 @@
 const jwt = require("jsonwebtoken");
 
+const extractBearerToken = (authHeader) => {
+  if (typeof authHeader !== "string") return null;
+  const match = authHeader.trim().match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+};
+
 const authMiddleware = (req, res, next) => {
   try {
-    const authHeader = req.headers?.authorization;
+    if (!process.env.JWT_SECRET) {
+      return res.status(500).json({
+        success: false,
+        message: "Server authentication is not configured.",
+      });
+    }
+
     const token =
-      (authHeader?.startsWith("Bearer ") ? authHeader.split(" ")[1] : null) ||
-      req.cookies?.token;
+      extractBearerToken(req.headers?.authorization) ||
+      (typeof req.cookies?.token === "string"
+        ? req.cookies.token.trim()
+        : null);
 
     if (!token) {
       return res.status(401).json({
@@ -15,6 +29,13 @@ const authMiddleware = (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!decoded || !decoded.id) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized.",
+      });
+    }
+
     req.user = decoded;
     next();
   } catch {

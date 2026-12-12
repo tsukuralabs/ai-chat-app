@@ -6,14 +6,17 @@ import type { IncomingRoomMessage, SocketConnectionStatus } from '../types/chat'
 interface UseSocketChatOptions {
   token: string | null
   onRoomMessage?: (message: IncomingRoomMessage) => void
+  onRoomError?: (message: string) => void
 }
 
 export const useSocketChat = ({
   token,
   onRoomMessage,
+  onRoomError,
 }: UseSocketChatOptions) => {
   const socketRef = useRef<Socket | null>(null)
   const onRoomMessageRef = useRef(onRoomMessage)
+  const onRoomErrorRef = useRef(onRoomError)
   const [rawStatus, setRawStatus] = useState<SocketConnectionStatus>(() =>
     token ? 'connecting' : 'disconnected',
   )
@@ -22,6 +25,10 @@ export const useSocketChat = ({
   useEffect(() => {
     onRoomMessageRef.current = onRoomMessage
   }, [onRoomMessage])
+
+  useEffect(() => {
+    onRoomErrorRef.current = onRoomError
+  }, [onRoomError])
 
   useEffect(() => {
     if (!token) {
@@ -51,16 +58,24 @@ export const useSocketChat = ({
       onRoomMessageRef.current?.(payload)
     }
 
+    const handleRoomError = (payload: { message?: string } | undefined) => {
+      if (payload?.message) {
+        onRoomErrorRef.current?.(payload.message)
+      }
+    }
+
     socket.on('connect', handleConnect)
     socket.on('disconnect', handleDisconnect)
     socket.on('connect_error', handleConnectError)
     socket.on('new-msg', handleRoomMessage)
+    socket.on('room-error', handleRoomError)
 
     return () => {
       socket.off('connect', handleConnect)
       socket.off('disconnect', handleDisconnect)
       socket.off('connect_error', handleConnectError)
       socket.off('new-msg', handleRoomMessage)
+      socket.off('room-error', handleRoomError)
       socket.disconnect()
       if (socketRef.current === socket) {
         socketRef.current = null

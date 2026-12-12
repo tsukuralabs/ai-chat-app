@@ -7,4 +7,5 @@ export const ENDPOINTS = {
   LOGIN: `${API_BASE_URL}/login`,
   SEND_MESSAGE: `${API_BASE_URL}/sendMessage`,
   GET_MESSAGES: `${API_BASE_URL}/getMessage`,
+  VERIFY_USER: `${API_BASE_URL}/verifyUser`,
 } as const

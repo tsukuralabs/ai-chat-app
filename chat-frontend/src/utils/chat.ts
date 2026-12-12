@@ -1,8 +1,10 @@
 import type {
+  AuthUserSummary,
   ChatMessage,
   ChatUser,
   IncomingRoomMessage,
   SocketConnectionStatus,
+  VerifiedUserSummary,
 } from '../types/chat'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -44,14 +46,18 @@ export function createPersonalRoomUser(
   targetEmail: string,
   roomId: string,
   connectionStatus: SocketConnectionStatus,
+  verifiedUser?: VerifiedUserSummary,
 ): ChatUser {
-  const normalizedEmail = targetEmail.trim().toLowerCase()
+  const normalizedEmail = (verifiedUser?.emailId ?? targetEmail)
+    .trim()
+    .toLowerCase()
 
   return {
     id: roomId,
     roomId,
-    fullName: normalizedEmail,
+    fullName: verifiedUser?.fullName?.trim() || normalizedEmail,
     emailId: normalizedEmail,
+    photoUrl: verifiedUser?.photoUrl ?? null,
     role: 'Personal Room',
     isRoom: true,
     isPersonalRoom: true,
@@ -147,4 +153,95 @@ export function getUserInitials(fullName: string): string {
   if (parts.length === 0) return 'U'
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+export interface PersistedChatState {
+  personalRooms: ChatUser[]
+  roomMessages: Record<string, ChatMessage[]>
+  activeRoomId: string | null
+  selectedUserId: string | null
+}
+
+const EMPTY_PERSISTED_CHAT_STATE: PersistedChatState = {
+  personalRooms: [],
+  roomMessages: {},
+  activeRoomId: null,
+  selectedUserId: null,
+}
+
+export function getPersistedChatStorageKey(user: AuthUserSummary): string {
+  const identity =
+    user.id !== undefined && user.id !== null
+      ? `id_${String(user.id)}`
+      : isValidEmail(user.emailId)
+        ? `email_${user.emailId.trim().toLowerCase()}`
+        : 'default'
+  return `chatmate_personal_state_${identity}`
+}
+
+export function loadPersistedChatState(storageKey: string): PersistedChatState {
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return EMPTY_PERSISTED_CHAT_STATE
+
+    const parsed = JSON.parse(raw) as Partial<PersistedChatState>
+    const personalRooms = Array.isArray(parsed.personalRooms)
+      ? parsed.personalRooms.filter(
+          (room): room is ChatUser =>
+            Boolean(room) &&
+            typeof room.id === 'string' &&
+            typeof room.emailId === 'string',
+        )
+      : []
+
+    const roomIds = new Set(personalRooms.map((room) => room.id))
+    const rawMessages =
+      parsed.roomMessages && typeof parsed.roomMessages === 'object'
+        ? parsed.roomMessages
+        : {}
+
+    const roomMessages: Record<string, ChatMessage[]> = {}
+    for (const [roomId, msgs] of Object.entries(rawMessages)) {
+      if (Array.isArray(msgs)) {
+        roomMessages[roomId] = msgs.filter(
+          (msg): msg is ChatMessage =>
+            Boolean(msg) &&
+            typeof msg.id === 'string' &&
+            typeof msg.text === 'string',
+        )
+      }
+    }
+
+    const activeRoomId =
+      typeof parsed.activeRoomId === 'string' &&
+      roomIds.has(parsed.activeRoomId)
+        ? parsed.activeRoomId
+        : null
+
+    const selectedUserId =
+      typeof parsed.selectedUserId === 'string' &&
+      roomIds.has(parsed.selectedUserId)
+        ? parsed.selectedUserId
+        : null
+
+    return {
+      personalRooms,
+      roomMessages,
+      activeRoomId,
+      selectedUserId,
+    }
+  } catch {
+    return EMPTY_PERSISTED_CHAT_STATE
+  }
+}
+
+export function savePersistedChatState(
+  storageKey: string,
+  state: PersistedChatState,
+): void {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state))
+  } catch {
+    // Ignore storage quota or serialization errors so chat stays responsive.
+  }
 }

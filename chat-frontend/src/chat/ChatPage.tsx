@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { verifyUserByEmailApi } from '../api/chatApi'
 import { useSocketChat } from '../customHooks/useSocketChat'
 import type {
   AuthUserSummary,
@@ -11,9 +12,12 @@ import { clearAuthSession, getAuthToken, readCurrentUser } from '../utils/auth'
 import {
   createPersonalRoomId,
   createPersonalRoomUser,
+  getPersistedChatStorageKey,
   isValidEmail,
+  loadPersistedChatState,
   mapRoomMessageToChatMessage,
   mergeChatMessages,
+  savePersistedChatState,
 } from '../utils/chat'
 import { ChatWindow } from './ChatWindow'
 import { UserSidebar } from './UserSidebar'
@@ -35,14 +39,30 @@ export function ChatPage() {
   const navigate = useNavigate()
   const token = useMemo(() => getAuthToken(), [])
   const [currentUser] = useState<AuthUserSummary>(() => readCurrentUser())
-  const [personalRooms, setPersonalRooms] = useState<ChatUser[]>([])
-  const [roomMessages, setRoomMessages] = useState<Record<string, ChatMessage[]>>(
-    {},
+  const storageKey = useMemo(
+    () => getPersistedChatStorageKey(currentUser),
+    [currentUser],
   )
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null)
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [initialPersistedState] = useState(() =>
+    loadPersistedChatState(storageKey),
+  )
+  const [personalRooms, setPersonalRooms] = useState<ChatUser[]>(
+    initialPersistedState.personalRooms,
+  )
+  const [roomMessages, setRoomMessages] = useState<Record<string, ChatMessage[]>>(
+    initialPersistedState.roomMessages,
+  )
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(
+    initialPersistedState.activeRoomId,
+  )
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(
+    initialPersistedState.selectedUserId,
+  )
   const [roomError, setRoomError] = useState<string | null>(null)
-  const [mobileChatOpen, setMobileChatOpen] = useState(false)
+  const [joiningRoom, setJoiningRoom] = useState(false)
+  const [mobileChatOpen, setMobileChatOpen] = useState(
+    Boolean(initialPersistedState.selectedUserId),
+  )
   const [sendingMessage, setSendingMessage] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
 
@@ -135,7 +155,33 @@ export function ChatPage() {
   } = useSocketChat({
     token,
     onRoomMessage: handleIncomingRoomMessage,
+    onRoomError: setRoomError,
   })
+
+  useEffect(() => {
+    savePersistedChatState(storageKey, {
+      personalRooms,
+      roomMessages,
+      activeRoomId,
+      selectedUserId,
+    })
+  }, [storageKey, personalRooms, roomMessages, activeRoomId, selectedUserId])
+
+  const rejoinedConnectionRef = useRef(false)
+  useEffect(() => {
+    if (!isConnected) {
+      rejoinedConnectionRef.current = false
+      return
+    }
+
+    if (rejoinedConnectionRef.current) return
+    rejoinedConnectionRef.current = true
+
+    const roomToRejoin = activeRoomIdRef.current
+    if (roomToRejoin) {
+      joinRoom(roomToRejoin)
+    }
+  }, [isConnected, joinRoom])
 
   const users = useMemo(() => {
     return personalRooms.map((room) => {
@@ -161,7 +207,9 @@ export function ChatPage() {
     ? (roomMessages[selectedUser.id] ?? [])
     : []
 
-  const handleJoinRoomByEmail = (emailInput: string): boolean => {
+  const handleJoinRoomByEmail = async (emailInput: string): Promise<boolean> => {
+    if (joiningRoom) return false
+
     setRoomError(null)
     const targetEmail = emailInput.trim().toLowerCase()
 
@@ -184,39 +232,65 @@ export function ChatPage() {
       return false
     }
 
-    const roomId = createPersonalRoomId(currentUser.emailId, targetEmail)
+    setJoiningRoom(true)
 
-    if (activeRoomIdRef.current && activeRoomIdRef.current !== roomId) {
-      leaveRoom(activeRoomIdRef.current)
-    }
-
-    const joined = joinRoom(roomId)
-    if (!joined) {
-      setRoomError('Unable to join the personal room right now.')
-      return false
-    }
-
-    activeRoomIdRef.current = roomId
-    setActiveRoomId(roomId)
-
-    setPersonalRooms((prev) => {
-      const existing = prev.find((item) => item.id === roomId)
-      const roomEntry = createPersonalRoomUser(
-        targetEmail,
-        roomId,
-        connectionStatus,
-      )
-      if (existing) {
-        return prev.map((item) =>
-          item.id === roomId ? { ...roomEntry, unreadCount: 0 } : item,
+    try {
+      const verification = await verifyUserByEmailApi(targetEmail, token)
+      if (!verification.exists || !verification.user) {
+        setRoomError(
+          verification.message || 'No user found with that email address.',
         )
+        return false
       }
-      return [roomEntry, ...prev]
-    })
 
-    setSelectedUserId(roomId)
-    setMobileChatOpen(true)
-    return true
+      const verifiedEmail = verification.user.emailId.trim().toLowerCase()
+      const roomId = isValidEmail(currentUser.emailId)
+        ? createPersonalRoomId(currentUser.emailId, verifiedEmail)
+        : verification.roomId ||
+          createPersonalRoomId(currentUser.emailId, verifiedEmail)
+
+      if (activeRoomIdRef.current && activeRoomIdRef.current !== roomId) {
+        leaveRoom(activeRoomIdRef.current)
+      }
+
+      const joined = joinRoom(roomId)
+      if (!joined) {
+        setRoomError('Unable to join the personal room right now.')
+        return false
+      }
+
+      activeRoomIdRef.current = roomId
+      setActiveRoomId(roomId)
+
+      setPersonalRooms((prev) => {
+        const existing = prev.find((item) => item.id === roomId)
+        const roomEntry = createPersonalRoomUser(
+          verifiedEmail,
+          roomId,
+          connectionStatus,
+          verification.user,
+        )
+        if (existing) {
+          return prev.map((item) =>
+            item.id === roomId ? { ...roomEntry, unreadCount: 0 } : item,
+          )
+        }
+        return [roomEntry, ...prev]
+      })
+
+      setSelectedUserId(roomId)
+      setMobileChatOpen(true)
+      return true
+    } catch (err) {
+      setRoomError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to verify user email right now.',
+      )
+      return false
+    } finally {
+      setJoiningRoom(false)
+    }
   }
 
   const handleLeavePersonalRoom = (roomId: string) => {
@@ -348,6 +422,7 @@ export function ChatPage() {
           currentUser={currentUser}
           connectionStatus={connectionStatus}
           roomError={roomError}
+          joiningRoom={joiningRoom}
           onSelectUser={handleSelectUser}
           onJoinRoomByEmail={handleJoinRoomByEmail}
           onClearRoomError={() => setRoomError(null)}

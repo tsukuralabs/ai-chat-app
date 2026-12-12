@@ -3,6 +3,7 @@ import type {
   GetMessagesResponse,
   HealthResponse,
   SendMessageResponse,
+  VerifyUserResponse,
 } from '../types/chat'
 import { getAuthToken } from '../utils/auth'
 
@@ -94,4 +95,26 @@ export async function sendMessageApi(
   }
 
   return data as SendMessageResponse
+}
+
+export async function verifyUserByEmailApi(
+  emailId: string,
+  token?: string | null,
+): Promise<VerifyUserResponse> {
+  const response = await fetch(ENDPOINTS.VERIFY_USER, {
+    method: 'POST',
+    headers: buildAuthHeaders(token),
+    body: JSON.stringify({ emailId }),
+  })
+
+  const data = (await response.json().catch(() => ({}))) as Partial<VerifyUserResponse>
+
+  if (!response.ok) {
+    throw new ApiError(
+      data.message || 'User verification failed.',
+      response.status,
+    )
+  }
+
+  return data as VerifyUserResponse
 }

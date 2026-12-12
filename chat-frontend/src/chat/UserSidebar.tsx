@@ -19,8 +19,9 @@ export interface UserSidebarProps {
   currentUser: AuthUserSummary
   connectionStatus: SocketConnectionStatus
   roomError?: string | null
+  joiningRoom?: boolean
   onSelectUser: (user: ChatUser) => void
-  onJoinRoomByEmail: (email: string) => boolean
+  onJoinRoomByEmail: (email: string) => Promise<boolean> | boolean
   onClearRoomError?: () => void
   onLogout: () => void
 }
@@ -42,6 +43,7 @@ export function UserSidebar({
   currentUser,
   connectionStatus,
   roomError = null,
+  joiningRoom = false,
   onSelectUser,
   onJoinRoomByEmail,
   onClearRoomError,
@@ -64,9 +66,9 @@ export function UserSidebar({
   const trimmedQuery = searchQuery.trim()
   const canJoinEmail = isValidEmail(trimmedQuery)
 
-  const handleJoinRoom = () => {
-    if (!trimmedQuery) return
-    const joined = onJoinRoomByEmail(trimmedQuery)
+  const handleJoinRoom = async () => {
+    if (!trimmedQuery || joiningRoom) return
+    const joined = await onJoinRoomByEmail(trimmedQuery)
     if (joined) {
       setSearchQuery('')
     }
@@ -74,7 +76,7 @@ export function UserSidebar({
 
   const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    handleJoinRoom()
+    void handleJoinRoom()
   }
 
   return (
@@ -126,10 +128,10 @@ export function UserSidebar({
             type="submit"
             variant="primary"
             size="sm"
-            disabled={!trimmedQuery}
+            disabled={!trimmedQuery || joiningRoom}
             className="user-sidebar__join-btn"
           >
-            Join
+            {joiningRoom ? 'Joining...' : 'Join'}
           </CMButton>
         </div>
         {roomError ? (
@@ -165,9 +167,10 @@ export function UserSidebar({
                   type="button"
                   variant="primary"
                   size="sm"
-                  onClick={handleJoinRoom}
+                  disabled={joiningRoom}
+                  onClick={() => void handleJoinRoom()}
                 >
-                  Join personal room
+                  {joiningRoom ? 'Joining...' : 'Join personal room'}
                 </CMButton>
               </div>
             ) : (

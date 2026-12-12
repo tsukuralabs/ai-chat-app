@@ -4,6 +4,7 @@ const helmet = require('helmet');
 
 const authRouter = require('./src/routes/authRoutes');
 const msgRouter = require('./src/routes/msgRoutes');
+const userRouter = require('./src/routes/userRoutes');
 
 const app = express();
 
@@ -21,6 +22,7 @@ app.get("/", (req, res) => {
 
 app.use('/', authRouter);
 app.use('/', msgRouter);
+app.use('/', userRouter);
 
 app.use((req, res) => {
     res.status(404).json({ message: "404 - Route Not Found" });

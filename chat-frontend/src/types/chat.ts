@@ -87,6 +87,21 @@ export interface HealthResponse {
   success: boolean
 }
 
+export interface VerifiedUserSummary {
+  id: number
+  fullName: string
+  emailId: string
+  photoUrl?: string | null
+}
+
+export interface VerifyUserResponse {
+  success: boolean
+  exists: boolean
+  message: string
+  roomId?: string
+  user?: VerifiedUserSummary
+}
+
 export interface SocketAckResponse<T = BackendMessage> {
   success: boolean
   data?: T
