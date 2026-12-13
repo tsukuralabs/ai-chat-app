@@ -9,7 +9,13 @@ import type {
 import { getUserInitials, isValidEmail } from '../utils/chat'
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
-import { ChatMateLogoIcon, LogOutIcon, SearchIcon } from '../components/Icons'
+import {
+  ChatMateLogoIcon,
+  LogOutIcon,
+  PlusIcon,
+  SearchIcon,
+  UsersIcon,
+} from '../components/Icons'
 import './chat.css'
 
 export interface UserSidebarProps {
@@ -22,6 +28,8 @@ export interface UserSidebarProps {
   joiningRoom?: boolean
   onSelectUser: (user: ChatUser) => void
   onJoinRoomByEmail: (email: string) => Promise<boolean> | boolean
+  onOpenGroupById?: (groupId: number) => Promise<boolean>
+  onOpenCreateGroup?: () => void
   onClearRoomError?: () => void
   onLogout: () => void
 }
@@ -46,6 +54,8 @@ export function UserSidebar({
   joiningRoom = false,
   onSelectUser,
   onJoinRoomByEmail,
+  onOpenGroupById,
+  onOpenCreateGroup,
   onClearRoomError,
   onLogout,
 }: UserSidebarProps) {
@@ -59,15 +69,31 @@ export function UserSidebar({
       (user) =>
         user.fullName.toLowerCase().includes(query) ||
         user.emailId.toLowerCase().includes(query) ||
+        (user.roomId?.toLowerCase().includes(query) ?? false) ||
         (user.role?.toLowerCase().includes(query) ?? false),
     )
   }, [searchQuery, users])
 
   const trimmedQuery = searchQuery.trim()
   const canJoinEmail = isValidEmail(trimmedQuery)
+  const parsedGroupQueryId = useMemo(() => {
+    const match = trimmedQuery.toLowerCase().match(/^group:(\d+)$/)
+    if (!match) return null
+    const id = Number(match[1])
+    return Number.isInteger(id) && id > 0 ? id : null
+  }, [trimmedQuery])
 
   const handleJoinRoom = async () => {
     if (!trimmedQuery || joiningRoom) return
+
+    if (parsedGroupQueryId && onOpenGroupById) {
+      const opened = await onOpenGroupById(parsedGroupQueryId)
+      if (opened) {
+        setSearchQuery('')
+      }
+      return
+    }
+
     const joined = await onJoinRoomByEmail(trimmedQuery)
     if (joined) {
       setSearchQuery('')
@@ -147,12 +173,27 @@ export function UserSidebar({
       </form>
 
       <div className="user-sidebar__section-label">
-        <CMText variant="caption" weight="semibold" color="secondary">
-          CONVERSATIONS
-        </CMText>
-        <CMText variant="caption" color="secondary">
-          {filteredUsers.length}
-        </CMText>
+        <div className="user-sidebar__section-title">
+          <CMText variant="caption" weight="semibold" color="secondary">
+            CONVERSATIONS
+          </CMText>
+          <CMText variant="caption" color="secondary">
+            ({filteredUsers.length})
+          </CMText>
+        </div>
+
+        {onOpenCreateGroup ? (
+          <CMButton
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onOpenCreateGroup}
+            leftIcon={<PlusIcon width={14} height={14} />}
+            className="user-sidebar__new-group-btn"
+          >
+            New Group
+          </CMButton>
+        ) : null}
       </div>
 
       <div className="user-sidebar__list" role="list">
@@ -173,11 +214,26 @@ export function UserSidebar({
                   {joiningRoom ? 'Joining...' : 'Join personal room'}
                 </CMButton>
               </div>
+            ) : parsedGroupQueryId ? (
+              <div className="user-sidebar__empty-action">
+                <CMText variant="body" color="secondary" align="center">
+                  Open Group #{parsedGroupQueryId}
+                </CMText>
+                <CMButton
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={joiningRoom}
+                  onClick={() => void handleJoinRoom()}
+                >
+                  {joiningRoom ? 'Opening...' : 'Open group'}
+                </CMButton>
+              </div>
             ) : (
               <CMText variant="body" color="secondary" align="center">
                 {trimmedQuery
-                  ? 'No matching personal rooms found. Enter a valid email above to join one.'
-                  : 'No personal rooms yet. Enter a user email above to start a personal chat.'}
+                  ? 'No matching conversations found. Enter a valid email or group:<id> above.'
+                  : 'No conversations yet. Enter a user email above or create a group.'}
               </CMText>
             )}
           </div>
@@ -210,8 +266,17 @@ export function UserSidebar({
                 aria-current={isActive ? 'true' : undefined}
               >
                 <div className="user-sidebar__avatar-wrap">
-                  <div className="user-sidebar__avatar" aria-hidden="true">
-                    {getUserInitials(user.fullName)}
+                  <div
+                    className={`user-sidebar__avatar ${
+                      user.isGroup ? 'user-sidebar__avatar--group' : ''
+                    }`.trim()}
+                    aria-hidden="true"
+                  >
+                    {user.isGroup ? (
+                      <UsersIcon width={18} height={18} />
+                    ) : (
+                      getUserInitials(user.fullName)
+                    )}
                   </div>
                   <span
                     className={`user-sidebar__status-dot user-sidebar__status-dot--${user.status}`}
@@ -220,9 +285,14 @@ export function UserSidebar({
 
                 <div className="user-sidebar__item-body">
                   <div className="user-sidebar__item-row">
-                    <CMText variant="label" weight="semibold" truncate>
-                      {user.fullName}
-                    </CMText>
+                    <div className="user-sidebar__item-name">
+                      <CMText variant="label" weight="semibold" truncate>
+                        {user.fullName}
+                      </CMText>
+                      {user.isGroup ? (
+                        <span className="user-sidebar__group-badge">Group</span>
+                      ) : null}
+                    </div>
                     {lastMessage ? (
                       <CMText variant="caption" color="secondary">
                         {lastMessage.timestamp}

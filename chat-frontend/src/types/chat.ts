@@ -6,6 +6,30 @@ export type SocketConnectionStatus =
   | 'disconnected'
   | 'error'
 
+export type GroupRole = 'admin' | 'member'
+
+export interface GroupMember {
+  id: number
+  fullName: string
+  emailId: string
+  photoUrl?: string | null
+  role: GroupRole
+}
+
+export interface GroupSummary {
+  id: number
+  name: string
+  createdBy: number
+  role?: GroupRole
+  roomName: string
+  createdAt?: string
+}
+
+export interface GroupDetails extends GroupSummary {
+  role: GroupRole
+  members: GroupMember[]
+}
+
 export interface ChatUser {
   id: string
   fullName: string
@@ -15,6 +39,11 @@ export interface ChatUser {
   isRoom?: boolean
   roomId?: string
   isPersonalRoom?: boolean
+  isGroup?: boolean
+  groupId?: number
+  groupRole?: GroupRole
+  createdBy?: number
+  members?: GroupMember[]
   status: UserPresenceStatus
   lastSeen?: string
   unreadCount?: number
@@ -105,5 +134,72 @@ export interface VerifyUserResponse {
 export interface SocketAckResponse<T = BackendMessage> {
   success: boolean
   data?: T
+  message?: string
+}
+
+export interface SocketJoinRoomAck {
+  success: boolean
+  roomName?: string
+  message?: string
+}
+
+export interface BackendGroupMessageUser {
+  id: number
+  fullName?: string
+  emailId?: string
+  photoUrl?: string | null
+}
+
+export interface BackendGroupMessage {
+  msgId: number
+  groupId: number
+  message: string
+  userId: number
+  createdAt: string
+  User?: BackendGroupMessageUser | null
+}
+
+export interface CreateGroupPayload {
+  name: string
+  memberIds?: number[]
+}
+
+export interface CreateGroupResponse {
+  success: boolean
+  data: GroupSummary
+  message?: string
+}
+
+export interface GetUserGroupsResponse {
+  success: boolean
+  data?: GroupSummary[]
+  message?: string
+}
+
+export interface GetGroupByIdResponse {
+  success: boolean
+  data: GroupDetails
+  message?: string
+}
+
+export interface AddGroupMemberPayload {
+  userId?: number
+  emailId?: string
+}
+
+export interface AddGroupMemberResponse {
+  success: boolean
+  message: string
+  data: GroupMember
+}
+
+export interface GroupActionResponse {
+  success: boolean
+  message: string
+}
+
+export interface GetGroupMessagesResponse {
+  success: boolean
+  data: BackendGroupMessage[]
   message?: string
 }

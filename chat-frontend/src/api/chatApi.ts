@@ -1,6 +1,14 @@
 import { ENDPOINTS } from './endpoint'
 import type {
+  AddGroupMemberPayload,
+  AddGroupMemberResponse,
+  CreateGroupPayload,
+  CreateGroupResponse,
+  GetGroupByIdResponse,
+  GetGroupMessagesResponse,
   GetMessagesResponse,
+  GetUserGroupsResponse,
+  GroupActionResponse,
   HealthResponse,
   SendMessageResponse,
   VerifyUserResponse,
@@ -23,6 +31,26 @@ function buildAuthHeaders(tokenOverride?: string | null): HeadersInit {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   }
+}
+
+async function requestJson<T>(
+  url: string,
+  options: RequestInit,
+  fallbackErrorMessage: string,
+): Promise<T> {
+  const response = await fetch(url, options)
+  const data = (await response.json().catch(() => ({}))) as Partial<T> & {
+    message?: string
+  }
+
+  if (!response.ok) {
+    throw new ApiError(
+      data.message || fallbackErrorMessage,
+      response.status,
+    )
+  }
+
+  return data as T
 }
 
 export async function checkBackendHealth(): Promise<HealthResponse> {
@@ -101,20 +129,118 @@ export async function verifyUserByEmailApi(
   emailId: string,
   token?: string | null,
 ): Promise<VerifyUserResponse> {
-  const response = await fetch(ENDPOINTS.VERIFY_USER, {
-    method: 'POST',
-    headers: buildAuthHeaders(token),
-    body: JSON.stringify({ emailId }),
-  })
+  return requestJson<VerifyUserResponse>(
+    ENDPOINTS.VERIFY_USER,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify({ emailId }),
+    },
+    'User verification failed.',
+  )
+}
 
-  const data = (await response.json().catch(() => ({}))) as Partial<VerifyUserResponse>
+export async function createGroupApi(
+  payload: CreateGroupPayload,
+  token?: string | null,
+): Promise<CreateGroupResponse> {
+  return requestJson<CreateGroupResponse>(
+    ENDPOINTS.GROUPS,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+    },
+    'Failed to create group.',
+  )
+}
 
-  if (!response.ok) {
-    throw new ApiError(
-      data.message || 'User verification failed.',
-      response.status,
-    )
-  }
+export async function getUserGroupsApi(
+  token?: string | null,
+): Promise<GetUserGroupsResponse> {
+  return requestJson<GetUserGroupsResponse>(
+    ENDPOINTS.GROUPS,
+    {
+      method: 'GET',
+      headers: buildAuthHeaders(token),
+    },
+    'Failed to fetch groups.',
+  )
+}
 
-  return data as VerifyUserResponse
+export async function getGroupByIdApi(
+  groupId: number,
+  token?: string | null,
+): Promise<GetGroupByIdResponse> {
+  return requestJson<GetGroupByIdResponse>(
+    ENDPOINTS.GROUP_BY_ID(groupId),
+    {
+      method: 'GET',
+      headers: buildAuthHeaders(token),
+    },
+    'Failed to fetch group details.',
+  )
+}
+
+export async function deleteGroupApi(
+  groupId: number,
+  token?: string | null,
+): Promise<GroupActionResponse> {
+  return requestJson<GroupActionResponse>(
+    ENDPOINTS.GROUP_BY_ID(groupId),
+    {
+      method: 'DELETE',
+      headers: buildAuthHeaders(token),
+    },
+    'Failed to delete group.',
+  )
+}
+
+export async function addGroupMemberApi(
+  groupId: number,
+  payload: AddGroupMemberPayload,
+  token?: string | null,
+): Promise<AddGroupMemberResponse> {
+  return requestJson<AddGroupMemberResponse>(
+    ENDPOINTS.GROUP_MEMBERS(groupId),
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+    },
+    'Failed to add group member.',
+  )
+}
+
+export async function removeGroupMemberApi(
+  groupId: number,
+  userId: number,
+  token?: string | null,
+): Promise<GroupActionResponse> {
+  return requestJson<GroupActionResponse>(
+    ENDPOINTS.GROUP_MEMBER_BY_ID(groupId, userId),
+    {
+      method: 'DELETE',
+      headers: buildAuthHeaders(token),
+    },
+    'Failed to remove group member.',
+  )
+}
+
+export async function getGroupMessagesApi(
+  groupId: number,
+  { page = 1, limit = 50, token }: FetchMessagesParams = {},
+): Promise<GetGroupMessagesResponse> {
+  const url = new URL(ENDPOINTS.GROUP_MESSAGES(groupId))
+  url.searchParams.set('page', String(page))
+  url.searchParams.set('limit', String(limit))
+
+  return requestJson<GetGroupMessagesResponse>(
+    url.toString(),
+    {
+      method: 'GET',
+      headers: buildAuthHeaders(token),
+    },
+    'Failed to fetch group messages.',
+  )
 }

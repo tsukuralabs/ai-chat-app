@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   InfoIcon,
   PhoneIcon,
+  UsersIcon,
   VideoIcon,
 } from '../Icons'
 import { CMButton } from './CMButton'
@@ -51,7 +52,11 @@ export function ChatWindowHeader({
 
         <div className="cm-chat-header__avatar-wrap">
           <div className="cm-chat-header__avatar" aria-hidden="true">
-            {getUserInitials(user.fullName)}
+            {user.isGroup ? (
+              <UsersIcon width={18} height={18} />
+            ) : (
+              getUserInitials(user.fullName)
+            )}
           </div>
           <span
             className={`cm-chat-header__status-dot cm-chat-header__status-dot--${user.status}`}

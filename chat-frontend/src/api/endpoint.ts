@@ -8,4 +8,12 @@ export const ENDPOINTS = {
   SEND_MESSAGE: `${API_BASE_URL}/sendMessage`,
   GET_MESSAGES: `${API_BASE_URL}/getMessage`,
   VERIFY_USER: `${API_BASE_URL}/verifyUser`,
+  GROUPS: `${API_BASE_URL}/`,
+  GROUP_BY_ID: (groupId: number | string) => `${API_BASE_URL}/${groupId}`,
+  GROUP_MEMBERS: (groupId: number | string) =>
+    `${API_BASE_URL}/${groupId}/members`,
+  GROUP_MEMBER_BY_ID: (groupId: number | string, userId: number | string) =>
+    `${API_BASE_URL}/${groupId}/members/${userId}`,
+  GROUP_MESSAGES: (groupId: number | string) =>
+    `${API_BASE_URL}/${groupId}/messages`,
 } as const

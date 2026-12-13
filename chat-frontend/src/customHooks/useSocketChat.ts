@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Socket } from 'socket.io-client'
 import { createChatSocket } from '../socket/socketClient'
-import type { IncomingRoomMessage, SocketConnectionStatus } from '../types/chat'
+import type {
+  BackendGroupMessage,
+  IncomingRoomMessage,
+  SocketAckResponse,
+  SocketConnectionStatus,
+  SocketJoinRoomAck,
+} from '../types/chat'
 
 interface UseSocketChatOptions {
   token: string | null
   onRoomMessage?: (message: IncomingRoomMessage) => void
+  onGroupMessage?: (message: BackendGroupMessage) => void
   onRoomError?: (message: string) => void
 }
 
 export const useSocketChat = ({
   token,
   onRoomMessage,
+  onGroupMessage,
   onRoomError,
 }: UseSocketChatOptions) => {
   const socketRef = useRef<Socket | null>(null)
   const onRoomMessageRef = useRef(onRoomMessage)
+  const onGroupMessageRef = useRef(onGroupMessage)
   const onRoomErrorRef = useRef(onRoomError)
   const [rawStatus, setRawStatus] = useState<SocketConnectionStatus>(() =>
     token ? 'connecting' : 'disconnected',
@@ -25,6 +34,10 @@ export const useSocketChat = ({
   useEffect(() => {
     onRoomMessageRef.current = onRoomMessage
   }, [onRoomMessage])
+
+  useEffect(() => {
+    onGroupMessageRef.current = onGroupMessage
+  }, [onGroupMessage])
 
   useEffect(() => {
     onRoomErrorRef.current = onRoomError
@@ -58,6 +71,10 @@ export const useSocketChat = ({
       onRoomMessageRef.current?.(payload)
     }
 
+    const handleGroupMessage = (payload: BackendGroupMessage) => {
+      onGroupMessageRef.current?.(payload)
+    }
+
     const handleRoomError = (payload: { message?: string } | undefined) => {
       if (payload?.message) {
         onRoomErrorRef.current?.(payload.message)
@@ -68,6 +85,7 @@ export const useSocketChat = ({
     socket.on('disconnect', handleDisconnect)
     socket.on('connect_error', handleConnectError)
     socket.on('new-msg', handleRoomMessage)
+    socket.on('new-group-message', handleGroupMessage)
     socket.on('room-error', handleRoomError)
 
     return () => {
@@ -75,6 +93,7 @@ export const useSocketChat = ({
       socket.off('disconnect', handleDisconnect)
       socket.off('connect_error', handleConnectError)
       socket.off('new-msg', handleRoomMessage)
+      socket.off('new-group-message', handleGroupMessage)
       socket.off('room-error', handleRoomError)
       socket.disconnect()
       if (socketRef.current === socket) {
@@ -96,6 +115,45 @@ export const useSocketChat = ({
 
     socket.emit('join-room', trimmedRoom)
     return true
+  }, [])
+
+  const joinRoomAsync = useCallback((roomName: string): Promise<SocketJoinRoomAck> => {
+    const trimmedRoom = roomName.trim()
+    const socket = socketRef.current
+
+    if (!trimmedRoom) {
+      return Promise.resolve({
+        success: false,
+        message: 'Room name is required.',
+      })
+    }
+
+    if (!socket || !socket.connected) {
+      return Promise.resolve({
+        success: false,
+        message: 'Socket is not connected.',
+      })
+    }
+
+    return new Promise((resolve) => {
+      let settled = false
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true
+          resolve({
+            success: false,
+            message: 'Timed out while joining room.',
+          })
+        }
+      }, 8000)
+
+      socket.emit('join-room', trimmedRoom, (ack?: SocketJoinRoomAck) => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        resolve(ack ?? { success: true, roomName: trimmedRoom })
+      })
+    })
   }, [])
 
   const leaveRoom = useCallback((roomName: string): void => {
@@ -134,6 +192,53 @@ export const useSocketChat = ({
     [],
   )
 
+  const sendGroupMessage = useCallback(
+    (groupId: number, message: string): Promise<BackendGroupMessage> => {
+      const trimmedMessage = message.trim()
+      const socket = socketRef.current
+
+      if (!socket || !socket.connected) {
+        return Promise.reject(new Error('Socket is not connected.'))
+      }
+
+      if (!Number.isInteger(groupId) || groupId <= 0) {
+        return Promise.reject(new Error('Valid groupId is required.'))
+      }
+
+      if (!trimmedMessage) {
+        return Promise.reject(new Error('Message cannot be empty.'))
+      }
+
+      return new Promise((resolve, reject) => {
+        let settled = false
+        const timer = window.setTimeout(() => {
+          if (!settled) {
+            settled = true
+            reject(new Error('Timed out while sending group message.'))
+          }
+        }, 8000)
+
+        socket.emit(
+          'send-group-message',
+          { groupId, message: trimmedMessage },
+          (ack?: SocketAckResponse<BackendGroupMessage>) => {
+            if (settled) return
+            settled = true
+            window.clearTimeout(timer)
+
+            if (!ack?.success || !ack.data) {
+              reject(new Error(ack?.message || 'Failed to send group message.'))
+              return
+            }
+
+            resolve(ack.data)
+          },
+        )
+      })
+    },
+    [],
+  )
+
   const disconnect = useCallback(() => {
     socketRef.current?.disconnect()
     socketRef.current = null
@@ -145,8 +250,10 @@ export const useSocketChat = ({
     socketError: token ? socketError : null,
     isConnected: connectionStatus === 'connected',
     joinRoom,
+    joinRoomAsync,
     leaveRoom,
     sendRoomMessage,
+    sendGroupMessage,
     disconnect,
   }
 }

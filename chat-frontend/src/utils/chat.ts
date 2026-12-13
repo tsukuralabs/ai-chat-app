@@ -1,7 +1,10 @@
 import type {
   AuthUserSummary,
+  BackendGroupMessage,
   ChatMessage,
   ChatUser,
+  GroupDetails,
+  GroupSummary,
   IncomingRoomMessage,
   SocketConnectionStatus,
   VerifiedUserSummary,
@@ -67,6 +70,74 @@ export function createPersonalRoomUser(
         ? 'Joined personal room'
         : 'Socket disconnected',
     unreadCount: 0,
+  }
+}
+
+export function createGroupRoomId(groupId: number): string {
+  return `group:${groupId}`
+}
+
+export function createGroupChatUser(
+  group: GroupSummary | GroupDetails,
+  connectionStatus: SocketConnectionStatus,
+): ChatUser {
+  const roomId = group.roomName || createGroupRoomId(group.id)
+  const members = 'members' in group && Array.isArray(group.members)
+    ? group.members
+    : undefined
+  const memberLabel = members
+    ? `${members.length} ${members.length === 1 ? 'member' : 'members'}`
+    : `Group #${group.id}`
+  const roleLabel = group.role === 'admin' ? 'Group Admin' : 'Group Member'
+
+  return {
+    id: roomId,
+    roomId,
+    groupId: group.id,
+    groupRole: group.role,
+    createdBy: group.createdBy,
+    members,
+    fullName: group.name,
+    emailId: memberLabel,
+    role: roleLabel,
+    photoUrl: null,
+    isRoom: true,
+    isPersonalRoom: false,
+    isGroup: true,
+    status: SOCKET_TO_PRESENCE_STATUS[connectionStatus],
+    lastSeen:
+      connectionStatus === 'connected'
+        ? memberLabel
+        : 'Socket disconnected',
+    unreadCount: 0,
+  }
+}
+
+export function mapGroupMessageToChatMessage(
+  payload: BackendGroupMessage,
+  currentUserId?: number | string,
+  currentUserName?: string,
+): ChatMessage {
+  const isOwn =
+    currentUserId !== undefined &&
+    String(payload.userId) === String(currentUserId)
+
+  const createdAt = payload.createdAt || new Date().toISOString()
+  const senderName =
+    payload.User?.fullName?.trim() ||
+    payload.User?.emailId?.trim() ||
+    (isOwn ? currentUserName || 'You' : `User #${payload.userId}`)
+
+  return {
+    id: `group-msg-${payload.msgId}`,
+    msgId: payload.msgId,
+    senderId: String(payload.userId),
+    senderName,
+    senderPhotoUrl: payload.User?.photoUrl ?? null,
+    text: payload.message,
+    timestamp: formatMessageTime(createdAt),
+    createdAt,
+    isOwn,
   }
 }
 
@@ -157,6 +228,7 @@ export function getUserInitials(fullName: string): string {
 
 export interface PersistedChatState {
   personalRooms: ChatUser[]
+  groups: ChatUser[]
   roomMessages: Record<string, ChatMessage[]>
   activeRoomId: string | null
   selectedUserId: string | null
@@ -164,6 +236,7 @@ export interface PersistedChatState {
 
 const EMPTY_PERSISTED_CHAT_STATE: PersistedChatState = {
   personalRooms: [],
+  groups: [],
   roomMessages: {},
   activeRoomId: null,
   selectedUserId: null,
@@ -194,7 +267,20 @@ export function loadPersistedChatState(storageKey: string): PersistedChatState {
         )
       : []
 
-    const roomIds = new Set(personalRooms.map((room) => room.id))
+    const groups = Array.isArray(parsed.groups)
+      ? parsed.groups.filter(
+          (group): group is ChatUser =>
+            Boolean(group) &&
+            typeof group.id === 'string' &&
+            typeof group.fullName === 'string' &&
+            typeof group.groupId === 'number',
+        )
+      : []
+
+    const roomIds = new Set([
+      ...personalRooms.map((room) => room.id),
+      ...groups.map((group) => group.id),
+    ])
     const rawMessages =
       parsed.roomMessages && typeof parsed.roomMessages === 'object'
         ? parsed.roomMessages
@@ -226,6 +312,7 @@ export function loadPersistedChatState(storageKey: string): PersistedChatState {
 
     return {
       personalRooms,
+      groups,
       roomMessages,
       activeRoomId,
       selectedUserId,

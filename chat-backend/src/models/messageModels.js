@@ -15,6 +15,10 @@ const Message = sequelize.define("Message", {
             len: [1, 2000],
         },
     },
+    groupId: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+    },
 },
 {
     tableName: "message",

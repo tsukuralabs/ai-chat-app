@@ -64,6 +64,66 @@ const registerMessageHandlers = (io, socket) => {
       });
     }
   });
+
+  // === GROUP ROOM CODE START ===
+  socket.on(
+    "send-group-message",
+    async ({ groupId, message } = {}, callback) => {
+      try {
+        const parsedGroupId = Number(groupId);
+        const trimmedMessage =
+          typeof message === "string" ? message.trim() : "";
+
+        if (
+          !Number.isInteger(parsedGroupId) ||
+          parsedGroupId <= 0 ||
+          !trimmedMessage
+        ) {
+          return callback?.({
+            success: false,
+            message: "Valid groupId and message are required.",
+          });
+        }
+
+        if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
+          return callback?.({
+            success: false,
+            message: `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters.`,
+          });
+        }
+
+        const roomName = `group:${parsedGroupId}`;
+        if (!socket.rooms.has(roomName)) {
+          return callback?.({
+            success: false,
+            message: "Join the group room first.",
+          });
+        }
+
+        const newMsg = await Message.create({
+          message: trimmedMessage,
+          userId: socket.user.id,
+          groupId: parsedGroupId,
+        });
+
+        const msgData = {
+          msgId: newMsg.msgId,
+          groupId: parsedGroupId,
+          message: newMsg.message,
+          userId: newMsg.userId,
+          createdAt: newMsg.createdAt,
+          User: socket.user,
+        };
+
+        io.to(roomName).emit("new-group-message", msgData);
+        callback?.({ success: true, data: msgData });
+      } catch (err) {
+        console.error("send-group-message error:", err.message);
+        callback?.({ success: false, message: "Server error" });
+      }
+    },
+  );
+  // === GROUP ROOM CODE END ===
 };
 
 module.exports = registerMessageHandlers;

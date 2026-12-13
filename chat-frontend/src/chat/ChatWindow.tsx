@@ -8,18 +8,35 @@ import type {
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
 import { ChatWindowHeader } from '../components/commonComponents/chatWindowHeader'
-import { ChatIllustration, SendIcon } from '../components/Icons'
+import { ChatIllustration, SendIcon, UsersIcon } from '../components/Icons'
+import { GroupDetailsPanel } from './GroupDetailsPanel'
 import './chat.css'
 
 export interface ChatWindowProps {
   selectedUser: ChatUser | null
   messages: ChatMessage[]
+  currentUserId?: number | string
   connectionStatus: SocketConnectionStatus
   sendingMessage?: boolean
+  loadingMessages?: boolean
+  hasMoreMessages?: boolean
   sendError?: string | null
   socketError?: string | null
+  groupDetailsLoading?: boolean
+  addingGroupMember?: boolean
+  removingGroupMemberId?: number | null
+  leavingGroup?: boolean
+  deletingGroup?: boolean
+  groupActionError?: string | null
+  onClearGroupActionError?: () => void
   onSendMessage: (text: string) => Promise<void> | void
+  onLoadOlderMessages?: () => Promise<void> | void
   onLeaveRoom?: (roomId: string) => void
+  onRefreshGroup?: (groupId: number) => void
+  onAddGroupMember?: (groupId: number, emailId: string) => Promise<boolean>
+  onRemoveGroupMember?: (groupId: number, userId: number) => Promise<boolean>
+  onLeaveGroup?: (groupId: number) => Promise<boolean>
+  onDeleteGroup?: (groupId: number) => Promise<boolean>
   onDismissSendError?: () => void
   onBack?: () => void
 }
@@ -31,12 +48,28 @@ export interface ChatWindowProps {
 export function ChatWindow({
   selectedUser,
   messages,
+  currentUserId,
   connectionStatus,
   sendingMessage = false,
+  loadingMessages = false,
+  hasMoreMessages = false,
   sendError = null,
   socketError = null,
+  groupDetailsLoading = false,
+  addingGroupMember = false,
+  removingGroupMemberId = null,
+  leavingGroup = false,
+  deletingGroup = false,
+  groupActionError = null,
+  onClearGroupActionError,
   onSendMessage,
+  onLoadOlderMessages,
   onLeaveRoom,
+  onRefreshGroup,
+  onAddGroupMember,
+  onRemoveGroupMember,
+  onLeaveGroup,
+  onDeleteGroup,
   onDismissSendError,
   onBack,
 }: ChatWindowProps) {
@@ -54,10 +87,11 @@ export function ChatWindow({
         <div className="chat-window__empty-card">
           <ChatIllustration className="chat-window__empty-illustration" />
           <CMText as="h2" variant="h2" align="center">
-            Start a personal chat
+            Start a conversation
           </CMText>
           <CMText variant="subtitle" align="center">
-            Enter a user email in the sidebar to create or join a personal room.
+            Enter a user email in the sidebar for a personal room, or create a
+            group chat.
           </CMText>
         </div>
       </section>
@@ -88,22 +122,42 @@ export function ChatWindow({
       />
 
       {isInfoOpen ? (
-        <div className="chat-window__info-banner">
-          <CMText variant="caption" color="primary" weight="semibold">
-            {selectedUser.emailId}
-          </CMText>
-          <CMText variant="caption" color="secondary">
-            Room ID: {roomId}
-          </CMText>
-          <CMText variant="caption" color="secondary">
-            Socket: {connectionStatus}
-          </CMText>
-          {selectedUser.role ? (
-            <CMText variant="caption" color="secondary">
-              {selectedUser.role}
+        selectedUser.isGroup ? (
+          <GroupDetailsPanel
+            group={selectedUser}
+            currentUserId={currentUserId}
+            connectionStatus={connectionStatus}
+            loadingDetails={groupDetailsLoading}
+            addingMember={addingGroupMember}
+            removingMemberId={removingGroupMemberId}
+            leavingGroup={leavingGroup}
+            deletingGroup={deletingGroup}
+            actionError={groupActionError}
+            onClearActionError={onClearGroupActionError}
+            onRefreshGroup={onRefreshGroup}
+            onAddMember={onAddGroupMember}
+            onRemoveMember={onRemoveGroupMember}
+            onLeaveGroup={onLeaveGroup}
+            onDeleteGroup={onDeleteGroup}
+          />
+        ) : (
+          <div className="chat-window__info-banner">
+            <CMText variant="caption" color="primary" weight="semibold">
+              {selectedUser.emailId}
             </CMText>
-          ) : null}
-        </div>
+            <CMText variant="caption" color="secondary">
+              Room ID: {roomId}
+            </CMText>
+            <CMText variant="caption" color="secondary">
+              Socket: {connectionStatus}
+            </CMText>
+            {selectedUser.role ? (
+              <CMText variant="caption" color="secondary">
+                {selectedUser.role}
+              </CMText>
+            ) : null}
+          </div>
+        )
       ) : null}
 
       {socketError ? (
@@ -137,11 +191,28 @@ export function ChatWindow({
         <div className="chat-window__thread-toolbar">
           <div className="chat-window__date-pill">
             <CMText variant="caption" color="secondary" weight="medium">
-              Personal room · {roomId}
+              {selectedUser.isGroup
+                ? `Group #${selectedUser.groupId ?? ''} · ${
+                    selectedUser.members
+                      ? `${selectedUser.members.length} ${
+                          selectedUser.members.length === 1 ? 'member' : 'members'
+                        }`
+                      : roomId
+                  }`
+                : `Personal room · ${roomId}`}
             </CMText>
           </div>
 
-          {onLeaveRoom ? (
+          {selectedUser.isGroup ? (
+            <CMButton
+              variant="ghost"
+              size="sm"
+              leftIcon={<UsersIcon width={14} height={14} />}
+              onClick={() => setIsInfoOpen((prev) => !prev)}
+            >
+              {isInfoOpen ? 'Hide Members' : 'Members'}
+            </CMButton>
+          ) : onLeaveRoom ? (
             <CMButton
               variant="ghost"
               size="sm"
@@ -152,10 +223,30 @@ export function ChatWindow({
           ) : null}
         </div>
 
-        {messages.length === 0 ? (
+        {selectedUser.isGroup && hasMoreMessages && onLoadOlderMessages ? (
+          <div className="chat-window__load-more">
+            <CMButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              loading={loadingMessages}
+              loadingText="Loading..."
+              onClick={() => void onLoadOlderMessages()}
+            >
+              Load older messages
+            </CMButton>
+          </div>
+        ) : null}
+
+        {loadingMessages && messages.length === 0 ? (
           <CMText variant="body" color="secondary" align="center">
-            No messages in this personal room yet. Send a message to start
-            chatting!
+            Loading messages...
+          </CMText>
+        ) : messages.length === 0 ? (
+          <CMText variant="body" color="secondary" align="center">
+            {selectedUser.isGroup
+              ? 'No messages in this group yet. Send a message to start the conversation!'
+              : 'No messages in this personal room yet. Send a message to start chatting!'}
           </CMText>
         ) : (
           messages.map((message) => (
@@ -212,7 +303,11 @@ export function ChatWindow({
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={`Message ${selectedUser.emailId}...`}
+          placeholder={
+            selectedUser.isGroup
+              ? `Message ${selectedUser.fullName}...`
+              : `Message ${selectedUser.emailId}...`
+          }
           aria-label={`Message ${selectedUser.fullName}`}
           className="chat-window__input"
         />
