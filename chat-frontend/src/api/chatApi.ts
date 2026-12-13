@@ -1,7 +1,9 @@
+import axios from 'axios'
 import { ENDPOINTS } from './endpoint'
 import type {
   AddGroupMemberPayload,
   AddGroupMemberResponse,
+  AuthUserSummary,
   CreateGroupPayload,
   CreateGroupResponse,
   GetGroupByIdResponse,
@@ -11,6 +13,7 @@ import type {
   GroupActionResponse,
   HealthResponse,
   SendMessageResponse,
+  UploadFileResponse,
   VerifyUserResponse,
 } from '../types/chat'
 import { getAuthToken } from '../utils/auth'
@@ -243,4 +246,107 @@ export async function getGroupMessagesApi(
     },
     'Failed to fetch group messages.',
   )
+}
+
+export const MAX_UPLOAD_FILE_SIZE_BYTES = 10 * 1024 * 1024
+
+export interface UploadFileOptions {
+  roomId: string
+  sender?: AuthUserSummary
+  message?: string
+  token?: string | null
+  onUploadProgress?: (progressPercent: number) => void
+  signal?: AbortSignal
+}
+
+export async function uploadFileApi(
+  file: File,
+  { roomId, sender, message, token, onUploadProgress, signal }: UploadFileOptions,
+): Promise<UploadFileResponse> {
+  if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
+    throw new ApiError('File size exceeds the 10 MB limit.', 400)
+  }
+
+  const trimmedRoomId = roomId.trim()
+  if (!trimmedRoomId) {
+    throw new ApiError('Room ID is required to upload a file.', 400)
+  }
+
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('roomId', trimmedRoomId)
+
+  if (message?.trim()) {
+    formData.append('message', message.trim())
+  }
+
+  if (sender) {
+    const senderInfo = {
+      id: sender.id,
+      fullName: sender.fullName,
+      emailId: sender.emailId,
+    }
+    formData.append('sender', JSON.stringify(senderInfo))
+    if (sender.id !== undefined && sender.id !== null) {
+      formData.append('senderId', String(sender.id))
+    }
+    if (sender.fullName) {
+      formData.append('senderName', sender.fullName)
+    }
+    if (sender.emailId) {
+      formData.append('senderEmail', sender.emailId)
+    }
+  }
+
+  const authToken = token ?? getAuthToken()
+
+  try {
+    const response = await axios.post<UploadFileResponse>(
+      ENDPOINTS.UPLOAD,
+      formData,
+      {
+        headers: authToken
+          ? { Authorization: `Bearer ${authToken}` }
+          : undefined,
+        signal,
+        onUploadProgress: (progressEvent) => {
+          if (!onUploadProgress || !progressEvent.total) return
+          const percent = Math.min(
+            100,
+            Math.round((progressEvent.loaded * 100) / progressEvent.total),
+          )
+          onUploadProgress(percent)
+        },
+      },
+    )
+
+    if (!response.data?.url && !response.data?.mediaUrl) {
+      throw new ApiError(
+        'Upload succeeded but no file URL was returned.',
+        502,
+      )
+    }
+
+    console.log('Upload API response (S3 URL):', response.data)
+
+    return response.data
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err
+    }
+
+    if (axios.isAxiosError<{ error?: string; message?: string }>(err)) {
+      const serverMessage =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        err.message ||
+        'Failed to upload file.'
+      throw new ApiError(serverMessage, err.response?.status ?? 500)
+    }
+
+    throw new ApiError(
+      err instanceof Error ? err.message : 'Failed to upload file.',
+      500,
+    )
+  }
 }

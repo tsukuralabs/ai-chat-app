@@ -6,7 +6,11 @@ import type {
   ChatUser,
   SocketConnectionStatus,
 } from '../types/chat'
-import { getUserInitials, isValidEmail } from '../utils/chat'
+import {
+  formatMessagePreview,
+  getUserInitials,
+  isValidEmail,
+} from '../utils/chat'
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
 import {
@@ -251,7 +255,7 @@ export function UserSidebar({
                     : user.isRoom && lastMessage.senderName
                       ? `${lastMessage.senderName}: `
                       : ''
-                }${lastMessage.text}`
+                }${formatMessagePreview(lastMessage.text, lastMessage)}`
               : user.lastSeen || user.role || user.emailId
 
             return (

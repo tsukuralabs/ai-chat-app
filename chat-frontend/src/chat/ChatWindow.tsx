@@ -1,16 +1,102 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent } from 'react'
+import { MAX_UPLOAD_FILE_SIZE_BYTES } from '../api/chatApi'
 import type {
   ChatMessage,
   ChatUser,
+  ParsedChatMedia,
   SocketConnectionStatus,
 } from '../types/chat'
 import { CMButton } from '../components/commonComponents/CMButton'
 import { CMText } from '../components/commonComponents/CMText'
 import { ChatWindowHeader } from '../components/commonComponents/chatWindowHeader'
-import { ChatIllustration, SendIcon, UsersIcon } from '../components/Icons'
+import {
+  ChatIllustration,
+  DownloadIcon,
+  FileIcon,
+  PaperclipIcon,
+  SendIcon,
+  UsersIcon,
+  XIcon,
+} from '../components/Icons'
+import { formatFileSize, resolveChatMessageMedia } from '../utils/chat'
 import { GroupDetailsPanel } from './GroupDetailsPanel'
 import './chat.css'
+
+function ChatMediaItem({
+  item,
+  isOwn,
+}: {
+  item: ParsedChatMedia
+  isOwn: boolean
+}) {
+  const [imageLoadFailed, setImageLoadFailed] = useState(false)
+
+  if (item.kind === 'image' && !imageLoadFailed) {
+    return (
+      <a
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="chat-message-media__image-link"
+        title={`Open ${item.fileName}`}
+      >
+        <img
+          src={item.url}
+          alt={item.fileName}
+          loading="lazy"
+          className="chat-message-media__image"
+          onError={() => setImageLoadFailed(true)}
+        />
+      </a>
+    )
+  }
+
+  if (item.kind === 'video') {
+    return (
+      <video
+        src={item.url}
+        controls
+        preload="metadata"
+        className="chat-message-media__video"
+      />
+    )
+  }
+
+  if (item.kind === 'audio') {
+    return (
+      <audio
+        src={item.url}
+        controls
+        preload="metadata"
+        className="chat-message-media__audio"
+      />
+    )
+  }
+
+  return (
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={item.fileName}
+      className={`chat-message-file ${
+        isOwn ? 'chat-message-file--outgoing' : 'chat-message-file--incoming'
+      }`}
+    >
+      <span className="chat-message-file__icon" aria-hidden="true">
+        <FileIcon width={18} height={18} />
+      </span>
+      <span className="chat-message-file__meta">
+        <span className="chat-message-file__name">{item.fileName}</span>
+        <span className="chat-message-file__ext">{item.extension}</span>
+      </span>
+      <span className="chat-message-file__action" aria-hidden="true">
+        <DownloadIcon width={16} height={16} />
+      </span>
+    </a>
+  )
+}
 
 export interface ChatWindowProps {
   selectedUser: ChatUser | null
@@ -18,6 +104,8 @@ export interface ChatWindowProps {
   currentUserId?: number | string
   connectionStatus: SocketConnectionStatus
   sendingMessage?: boolean
+  uploadingFile?: boolean
+  uploadProgress?: number | null
   loadingMessages?: boolean
   hasMoreMessages?: boolean
   sendError?: string | null
@@ -29,7 +117,10 @@ export interface ChatWindowProps {
   deletingGroup?: boolean
   groupActionError?: string | null
   onClearGroupActionError?: () => void
-  onSendMessage: (text: string) => Promise<void> | void
+  onSendMessage: (
+    text: string,
+    file?: File | null,
+  ) => Promise<boolean | void> | void
   onLoadOlderMessages?: () => Promise<void> | void
   onLeaveRoom?: (roomId: string) => void
   onRefreshGroup?: (groupId: number) => void
@@ -51,6 +142,8 @@ export function ChatWindow({
   currentUserId,
   connectionStatus,
   sendingMessage = false,
+  uploadingFile = false,
+  uploadProgress = null,
   loadingMessages = false,
   hasMoreMessages = false,
   sendError = null,
@@ -74,8 +167,26 @@ export function ChatWindow({
   onBack,
 }: ChatWindowProps) {
   const [draft, setDraft] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [isInfoOpen, setIsInfoOpen] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const previewUrl = useMemo(() => {
+    if (!selectedFile || !selectedFile.type.startsWith('image/')) {
+      return null
+    }
+    return URL.createObjectURL(selectedFile)
+  }, [selectedFile])
+
+  useEffect(() => {
+    if (!previewUrl) return
+    return () => {
+      URL.revokeObjectURL(previewUrl)
+    }
+  }, [previewUrl])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -98,21 +209,93 @@ export function ChatWindow({
     )
   }
 
+  const clearSelectedFile = () => {
+    setSelectedFile(null)
+    setFileError(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  const handleSelectFile = (file: File | null | undefined) => {
+    if (!file) return
+    if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
+      setFileError(
+        `File "${file.name}" (${formatFileSize(file.size)}) exceeds the 10 MB limit.`,
+      )
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ''
+      }
+      return
+    }
+    setFileError(null)
+    setSelectedFile(file)
+  }
+
+  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    handleSelectFile(event.target.files?.[0])
+  }
+
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const items = event.clipboardData?.items
+    if (!items) return
+
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file') {
+        const pastedFile = item.getAsFile()
+        if (pastedFile) {
+          event.preventDefault()
+          handleSelectFile(pastedFile)
+          break
+        }
+      }
+    }
+  }
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    if (!isDraggingFile) {
+      setIsDraggingFile(true)
+    }
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    setIsDraggingFile(false)
+  }
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault()
+    setIsDraggingFile(false)
+    if (sendingMessage || uploadingFile) return
+    const droppedFile = event.dataTransfer.files?.[0]
+    handleSelectFile(droppedFile)
+  }
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmed = draft.trim()
-    if (!trimmed || sendingMessage) return
+    if ((!trimmed && !selectedFile) || sendingMessage || uploadingFile) return
 
-    setDraft('')
-    await onSendMessage(trimmed)
+    const fileToSend = selectedFile
+    const result = await onSendMessage(trimmed, fileToSend)
+    if (result !== false) {
+      setDraft('')
+      clearSelectedFile()
+    }
   }
 
   const roomId = selectedUser.roomId ?? selectedUser.id
+  const activeError = sendError || fileError
 
   return (
     <section
-      className="chat-window"
+      className={`chat-window ${isDraggingFile ? 'chat-window--drag-over' : ''}`.trim()}
       aria-label={`Chat with ${selectedUser.fullName}`}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       <ChatWindowHeader
         user={selectedUser}
@@ -171,19 +354,27 @@ export function ChatWindow({
         </div>
       ) : null}
 
-      {sendError ? (
+      {activeError ? (
         <div
           className="chat-window__status-banner chat-window__status-banner--error"
           role="alert"
         >
           <CMText variant="caption" color="danger">
-            {sendError}
+            {activeError}
           </CMText>
-          {onDismissSendError ? (
+          {sendError && onDismissSendError ? (
             <CMButton variant="ghost" size="sm" onClick={onDismissSendError}>
               Dismiss
             </CMButton>
-          ) : null}
+          ) : (
+            <CMButton
+              variant="ghost"
+              size="sm"
+              onClick={() => setFileError(null)}
+            >
+              Dismiss
+            </CMButton>
+          )}
         </div>
       ) : null}
 
@@ -249,64 +440,162 @@ export function ChatWindow({
               : 'No messages in this personal room yet. Send a message to start chatting!'}
           </CMText>
         ) : (
-          messages.map((message) => (
-            <div
-              key={message.id}
-              className={`chat-message-row ${
-                message.isOwn
-                  ? 'chat-message-row--outgoing'
-                  : 'chat-message-row--incoming'
-              }`}
-            >
-              {!message.isOwn && message.senderName ? (
-                <CMText
-                  as="span"
-                  variant="caption"
-                  color="secondary"
-                  weight="semibold"
-                  className="chat-message-row__sender"
-                >
-                  {message.senderName}
-                </CMText>
-              ) : null}
+          messages.map((message) => {
+            const { captionText, media } = resolveChatMessageMedia(message)
 
+            return (
               <div
-                className={`chat-message-bubble ${
+                key={message.id}
+                className={`chat-message-row ${
                   message.isOwn
-                    ? 'chat-message-bubble--outgoing'
-                    : 'chat-message-bubble--incoming'
+                    ? 'chat-message-row--outgoing'
+                    : 'chat-message-row--incoming'
                 }`}
               >
-                <CMText
-                  variant="body"
-                  color={message.isOwn ? 'inverse' : 'default'}
+                {!message.isOwn && message.senderName ? (
+                  <CMText
+                    as="span"
+                    variant="caption"
+                    color="secondary"
+                    weight="semibold"
+                    className="chat-message-row__sender"
+                  >
+                    {message.senderName}
+                  </CMText>
+                ) : null}
+
+                <div
+                  className={`chat-message-bubble ${
+                    message.isOwn
+                      ? 'chat-message-bubble--outgoing'
+                      : 'chat-message-bubble--incoming'
+                  }`}
                 >
-                  {message.text}
-                </CMText>
-                <CMText
-                  as="span"
-                  variant="caption"
-                  color={message.isOwn ? 'inverse' : 'secondary'}
-                  className="chat-message-bubble__time"
-                >
-                  {message.timestamp}
-                </CMText>
+                  {media.length > 0 ? (
+                    <div className="chat-message-media">
+                      {media.map((item) => (
+                        <ChatMediaItem
+                          key={item.url}
+                          item={item}
+                          isOwn={message.isOwn}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {captionText ? (
+                    <CMText
+                      variant="body"
+                      color={message.isOwn ? 'inverse' : 'default'}
+                      className="chat-message-bubble__text"
+                    >
+                      {captionText}
+                    </CMText>
+                  ) : null}
+
+                  <CMText
+                    as="span"
+                    variant="caption"
+                    color={message.isOwn ? 'inverse' : 'secondary'}
+                    className="chat-message-bubble__time"
+                  >
+                    {message.timestamp}
+                  </CMText>
+                </div>
               </div>
-            </div>
-          ))
+            )
+          })
         )}
         <div ref={messagesEndRef} />
       </div>
 
+      {selectedFile ? (
+        <div className="chat-window__attachment-bar">
+          <div className="chat-window__attachment-preview">
+            {previewUrl ? (
+              <img
+                src={previewUrl}
+                alt={selectedFile.name}
+                className="chat-window__attachment-thumb"
+              />
+            ) : (
+              <span className="chat-window__attachment-icon" aria-hidden="true">
+                <FileIcon width={18} height={18} />
+              </span>
+            )}
+            <div className="chat-window__attachment-meta">
+              <CMText variant="label" weight="semibold" truncate>
+                {selectedFile.name}
+              </CMText>
+              <CMText variant="caption" color="secondary">
+                {uploadingFile
+                  ? `Uploading to S3${
+                      uploadProgress !== null ? ` (${uploadProgress}%)` : '...'
+                    }`
+                  : formatFileSize(selectedFile.size)}
+              </CMText>
+            </div>
+          </div>
+
+          {!uploadingFile ? (
+            <button
+              type="button"
+              className="chat-window__attachment-remove"
+              onClick={clearSelectedFile}
+              aria-label="Remove attached file"
+              title="Remove attachment"
+            >
+              <XIcon width={16} height={16} />
+            </button>
+          ) : null}
+
+          {uploadingFile && uploadProgress !== null ? (
+            <div
+              className="chat-window__upload-progress"
+              role="progressbar"
+              aria-valuenow={uploadProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className="chat-window__upload-progress-fill"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <form className="chat-window__composer" onSubmit={handleSubmit}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          onChange={handleFileInputChange}
+          className="chat-window__file-input"
+          aria-label="Attach media or file"
+          disabled={sendingMessage || uploadingFile}
+        />
+        <button
+          type="button"
+          className="chat-window__attach-btn"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={sendingMessage || uploadingFile}
+          aria-label="Attach file (max 10 MB)"
+          title="Attach file (max 10 MB)"
+        >
+          <PaperclipIcon width={18} height={18} />
+        </button>
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onPaste={handlePaste}
           placeholder={
-            selectedUser.isGroup
-              ? `Message ${selectedUser.fullName}...`
-              : `Message ${selectedUser.emailId}...`
+            selectedFile
+              ? 'Add a caption (optional)...'
+              : selectedUser.isGroup
+                ? `Message ${selectedUser.fullName}...`
+                : `Message ${selectedUser.emailId}...`
           }
           aria-label={`Message ${selectedUser.fullName}`}
           className="chat-window__input"
@@ -315,9 +604,15 @@ export function ChatWindow({
           type="submit"
           variant="primary"
           size="md"
-          loading={sendingMessage}
-          loadingText="Sending..."
-          disabled={!draft.trim()}
+          loading={sendingMessage || uploadingFile}
+          loadingText={
+            uploadingFile
+              ? uploadProgress !== null
+                ? `${uploadProgress}%`
+                : 'Uploading...'
+              : 'Sending...'
+          }
+          disabled={!draft.trim() && !selectedFile}
           rightIcon={<SendIcon width={16} height={16} />}
         >
           Send

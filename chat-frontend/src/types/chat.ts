@@ -56,6 +56,9 @@ export interface ChatMessage {
   senderName?: string
   senderPhotoUrl?: string | null
   text: string
+  mediaUrl?: string
+  fileName?: string
+  fileType?: string
   timestamp: string
   createdAt?: string
   isOwn: boolean
@@ -202,4 +205,46 @@ export interface GetGroupMessagesResponse {
   success: boolean
   data: BackendGroupMessage[]
   message?: string
+}
+
+export interface IncomingReceiveMessage {
+  id?: string
+  msgId?: number
+  roomId?: string
+  roomName?: string
+  groupId?: number
+  mediaUrl?: string
+  fileUrl?: string
+  fileName?: string
+  fileType?: string
+  message?: string
+  caption?: string
+  senderId?: number | string
+  senderName?: string
+  senderEmail?: string
+  senderPhotoUrl?: string | null
+  sender?: BackendGroupMessageUser | null
+  userId?: number | string
+  User?: BackendGroupMessageUser | null
+  createdAt?: string
+}
+
+export interface UploadFileResponse {
+  success?: boolean
+  message: string
+  url: string
+  mediaUrl?: string
+  fileName: string
+  fileType: string
+  roomId?: string
+  data?: IncomingReceiveMessage
+}
+
+export type ChatMediaKind = 'image' | 'video' | 'audio' | 'file'
+
+export interface ParsedChatMedia {
+  kind: ChatMediaKind
+  url: string
+  fileName: string
+  extension: string
 }

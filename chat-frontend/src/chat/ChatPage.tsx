@@ -9,6 +9,7 @@ import {
   getGroupMessagesApi,
   getUserGroupsApi,
   removeGroupMemberApi,
+  uploadFileApi,
   verifyUserByEmailApi,
 } from '../api/chatApi'
 import { useSocketChat } from '../customHooks/useSocketChat'
@@ -19,6 +20,7 @@ import type {
   ChatUser,
   GroupDetails,
   GroupSummary,
+  IncomingReceiveMessage,
   IncomingRoomMessage,
 } from '../types/chat'
 import { clearAuthSession, getAuthToken, readCurrentUser } from '../utils/auth'
@@ -31,6 +33,7 @@ import {
   isValidEmail,
   loadPersistedChatState,
   mapGroupMessageToChatMessage,
+  mapReceiveMessageToChatMessage,
   mapRoomMessageToChatMessage,
   mergeChatMessages,
   savePersistedChatState,
@@ -83,6 +86,8 @@ export function ChatPage() {
     Boolean(initialPersistedState.selectedUserId),
   )
   const [sendingMessage, setSendingMessage] = useState(false)
+  const [uploadingFile, setUploadingFile] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
 
   const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false)
@@ -256,6 +261,79 @@ export function ChatPage() {
     [token, upsertGroupState],
   )
 
+  const handleReceiveMessage = useCallback(
+    (payload: IncomingReceiveMessage) => {
+      if (!payload) return
+      const mediaUrl = (payload.mediaUrl || payload.fileUrl)?.trim()
+      const messageText =
+        typeof payload.message === 'string'
+          ? payload.message.trim()
+          : typeof payload.caption === 'string'
+            ? payload.caption.trim()
+            : ''
+      if (!mediaUrl && !messageText) return
+
+      const targetRoomId =
+        payload.roomId?.trim() ||
+        payload.roomName?.trim() ||
+        (payload.groupId ? createGroupRoomId(payload.groupId) : '') ||
+        activeRoomIdRef.current
+      if (!targetRoomId) return
+
+      const me = currentUserRef.current
+      const isGroupRoom =
+        targetRoomId.startsWith('group:') || Boolean(payload.groupId)
+      const roomUser = isGroupRoom
+        ? groupsRef.current.find((group) => group.id === targetRoomId)
+        : personalRoomsRef.current.find((room) => room.id === targetRoomId)
+
+      const mapped = mapReceiveMessageToChatMessage(
+        payload,
+        me.id,
+        me.fullName,
+        isGroupRoom ? undefined : roomUser?.emailId,
+      )
+
+      setRoomMessages((prev) => ({
+        ...prev,
+        [targetRoomId]: mergeChatMessages(prev[targetRoomId] ?? [], [mapped]),
+      }))
+
+      if (isGroupRoom && payload.groupId && !roomUser && token) {
+        void getGroupByIdApi(payload.groupId, token)
+          .then((res) => {
+            if (res.data) {
+              upsertGroupState(res.data, 'connected')
+            }
+          })
+          .catch(() => {
+            // Ignore transient fetch errors on incoming group message.
+          })
+      }
+
+      if (selectedUserIdRef.current !== targetRoomId && !mapped.isOwn) {
+        if (isGroupRoom) {
+          setGroups((prev) =>
+            prev.map((group) =>
+              group.id === targetRoomId
+                ? { ...group, unreadCount: (group.unreadCount ?? 0) + 1 }
+                : group,
+            ),
+          )
+        } else {
+          setPersonalRooms((prev) =>
+            prev.map((room) =>
+              room.id === targetRoomId
+                ? { ...room, unreadCount: (room.unreadCount ?? 0) + 1 }
+                : room,
+            ),
+          )
+        }
+      }
+    },
+    [token, upsertGroupState],
+  )
+
   const {
     connectionStatus,
     socketError,
@@ -270,6 +348,7 @@ export function ChatPage() {
     token,
     onRoomMessage: handleIncomingRoomMessage,
     onGroupMessage: handleIncomingGroupMessage,
+    onReceiveMessage: handleReceiveMessage,
     onRoomError: setRoomError,
   })
 
@@ -920,18 +999,89 @@ export function ChatPage() {
     }
   }
 
-  const handleSendMessage = async (text: string) => {
-    if (!selectedUser) return
+  const handleSendMessage = async (
+    text: string,
+    file?: File | null,
+  ): Promise<boolean> => {
+    if (!selectedUser) return false
 
     setSendError(null)
     setSendingMessage(true)
 
     try {
       const roomId = selectedUser.roomId ?? selectedUser.id
-      const trimmed = text.trim()
+      const trimmedCaption = text.trim()
+
+      if (!trimmedCaption && !file) {
+        return false
+      }
 
       if (!isConnected) {
         throw new Error('Socket is not connected.')
+      }
+
+      if (file) {
+        if (selectedUser.isGroup && selectedUser.groupId) {
+          const joined = await ensureGroupSocketJoined(selectedUser.groupId)
+          if (!joined) {
+            throw new Error('Unable to join the group room.')
+          }
+        } else if (activeRoomIdRef.current !== roomId) {
+          const ack = await joinRoomAsync(roomId)
+          if (!ack.success) {
+            throw new Error(ack.message || 'Unable to join the personal room.')
+          }
+          activeRoomIdRef.current = roomId
+          setActiveRoomId(roomId)
+        }
+
+        setUploadingFile(true)
+        setUploadProgress(0)
+        const uploaded = await uploadFileApi(file, {
+          roomId,
+          sender: currentUser,
+          message: trimmedCaption,
+          token,
+          onUploadProgress: setUploadProgress,
+        })
+        setUploadingFile(false)
+        setUploadProgress(null)
+
+        const uploadedPayload: IncomingReceiveMessage = uploaded.data ?? {
+          roomId,
+          groupId: selectedUser.groupId,
+          mediaUrl: uploaded.mediaUrl || uploaded.url,
+          fileUrl: uploaded.url,
+          fileName: uploaded.fileName,
+          fileType: uploaded.fileType,
+          message: trimmedCaption,
+          senderId: currentUser.id,
+          senderName: currentUser.fullName,
+          senderEmail: currentUser.emailId,
+          createdAt: new Date().toISOString(),
+        }
+
+        const mapped = mapReceiveMessageToChatMessage(
+          uploadedPayload,
+          currentUser.id,
+          currentUser.fullName,
+        )
+
+        setRoomMessages((prev) => ({
+          ...prev,
+          [roomId]: mergeChatMessages(prev[roomId] ?? [], [mapped]),
+        }))
+        return true
+      }
+
+      const messageText = trimmedCaption
+
+      if (!messageText) {
+        return false
+      }
+
+      if (messageText.length > 2000) {
+        throw new Error('Message exceeds the 2000-character limit.')
       }
 
       if (selectedUser.isGroup && selectedUser.groupId) {
@@ -942,7 +1092,7 @@ export function ChatPage() {
 
         const savedMessage = await sendGroupMessage(
           selectedUser.groupId,
-          trimmed,
+          messageText,
         )
         const mapped = mapGroupMessageToChatMessage(
           savedMessage,
@@ -954,7 +1104,7 @@ export function ChatPage() {
           ...prev,
           [roomId]: mergeChatMessages(prev[roomId] ?? [], [mapped]),
         }))
-        return
+        return true
       }
 
       if (activeRoomIdRef.current !== roomId) {
@@ -965,18 +1115,18 @@ export function ChatPage() {
 
       pendingRoomEchoesRef.current.push({
         roomId,
-        text: trimmed,
+        text: messageText,
         createdAt: Date.now(),
       })
 
-      sendRoomMessage(roomId, trimmed)
+      sendRoomMessage(roomId, messageText)
 
       const ownMessage = mapRoomMessageToChatMessage(
         {
           userId: currentUser.id ?? 'me',
           fullName: currentUser.fullName,
           roomName: roomId,
-          message: trimmed,
+          message: messageText,
           createdAt: new Date().toISOString(),
         },
         currentUser.id ?? 'me',
@@ -987,11 +1137,15 @@ export function ChatPage() {
         ...prev,
         [roomId]: mergeChatMessages(prev[roomId] ?? [], [ownMessage]),
       }))
+      return true
     } catch (err) {
       setSendError(
         err instanceof Error ? err.message : 'Failed to send message.',
       )
+      return false
     } finally {
+      setUploadingFile(false)
+      setUploadProgress(null)
       setSendingMessage(false)
     }
   }
@@ -1043,6 +1197,8 @@ export function ChatPage() {
           currentUserId={currentUser.id}
           connectionStatus={connectionStatus}
           sendingMessage={sendingMessage}
+          uploadingFile={uploadingFile}
+          uploadProgress={uploadProgress}
           loadingMessages={groupMessagesLoading}
           hasMoreMessages={
             selectedUser?.groupId

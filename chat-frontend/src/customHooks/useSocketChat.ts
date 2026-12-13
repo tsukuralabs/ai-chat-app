@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client'
 import { createChatSocket } from '../socket/socketClient'
 import type {
   BackendGroupMessage,
+  IncomingReceiveMessage,
   IncomingRoomMessage,
   SocketAckResponse,
   SocketConnectionStatus,
@@ -13,6 +14,7 @@ interface UseSocketChatOptions {
   token: string | null
   onRoomMessage?: (message: IncomingRoomMessage) => void
   onGroupMessage?: (message: BackendGroupMessage) => void
+  onReceiveMessage?: (message: IncomingReceiveMessage) => void
   onRoomError?: (message: string) => void
 }
 
@@ -20,11 +22,13 @@ export const useSocketChat = ({
   token,
   onRoomMessage,
   onGroupMessage,
+  onReceiveMessage,
   onRoomError,
 }: UseSocketChatOptions) => {
   const socketRef = useRef<Socket | null>(null)
   const onRoomMessageRef = useRef(onRoomMessage)
   const onGroupMessageRef = useRef(onGroupMessage)
+  const onReceiveMessageRef = useRef(onReceiveMessage)
   const onRoomErrorRef = useRef(onRoomError)
   const [rawStatus, setRawStatus] = useState<SocketConnectionStatus>(() =>
     token ? 'connecting' : 'disconnected',
@@ -38,6 +42,10 @@ export const useSocketChat = ({
   useEffect(() => {
     onGroupMessageRef.current = onGroupMessage
   }, [onGroupMessage])
+
+  useEffect(() => {
+    onReceiveMessageRef.current = onReceiveMessage
+  }, [onReceiveMessage])
 
   useEffect(() => {
     onRoomErrorRef.current = onRoomError
@@ -75,6 +83,11 @@ export const useSocketChat = ({
       onGroupMessageRef.current?.(payload)
     }
 
+    const handleReceiveMessage = (payload: IncomingReceiveMessage) => {
+      console.log('Socket receive_message payload (S3 URL):', payload)
+      onReceiveMessageRef.current?.(payload)
+    }
+
     const handleRoomError = (payload: { message?: string } | undefined) => {
       if (payload?.message) {
         onRoomErrorRef.current?.(payload.message)
@@ -86,6 +99,7 @@ export const useSocketChat = ({
     socket.on('connect_error', handleConnectError)
     socket.on('new-msg', handleRoomMessage)
     socket.on('new-group-message', handleGroupMessage)
+    socket.on('receive_message', handleReceiveMessage)
     socket.on('room-error', handleRoomError)
 
     return () => {
@@ -94,6 +108,7 @@ export const useSocketChat = ({
       socket.off('connect_error', handleConnectError)
       socket.off('new-msg', handleRoomMessage)
       socket.off('new-group-message', handleGroupMessage)
+      socket.off('receive_message', handleReceiveMessage)
       socket.off('room-error', handleRoomError)
       socket.disconnect()
       if (socketRef.current === socket) {
