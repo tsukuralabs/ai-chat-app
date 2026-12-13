@@ -6,6 +6,7 @@ const authRouter = require('./src/routes/authRoutes');
 const msgRouter = require('./src/routes/msgRoutes');
 const userRouter = require('./src/routes/userRoutes');
 const groupRouter = require('./src/routes/groupRoutes');
+const uploadRouter = require('./src/routes/uploadRoutes');
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.get("/", (req, res) => {
 app.use('/', authRouter);
 app.use('/', msgRouter);
 app.use('/', userRouter);
+app.use('/', uploadRouter);
 app.use('/', groupRouter);
 
 app.use((req, res) => {

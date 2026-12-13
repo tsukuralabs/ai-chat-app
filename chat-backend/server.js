@@ -19,7 +19,8 @@ const startServer = async () => {
     console.log("Database synced successfully!");
 
     const server = http.createServer(app);
-    initSocket(server);
+    const io = initSocket(server);
+    app.set("io", io);
 
     server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
