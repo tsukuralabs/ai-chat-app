@@ -1,5 +1,6 @@
 const User = require("./userModels");
 const Message = require("./messageModels");
+const ArchivedChat = require("./archivedChatModels");
 const Group = require("./groupModels");
 const GroupMember = require("./groupMemberModels");
 const Attachment = require("./attachmentModels");
@@ -59,9 +60,14 @@ User.hasMany(Attachment, {
 });
 Attachment.belongsTo(User, { foreignKey: "uploaderId", as: "uploader" });
 
+// ArchivedChat <-> User / Group (constraints disabled to preserve archived records)
+ArchivedChat.belongsTo(User, { foreignKey: "userId", constraints: false });
+ArchivedChat.belongsTo(Group, { foreignKey: "groupId", constraints: false });
+
 module.exports = {
   User,
   Message,
+  ArchivedChat,
   Group,
   GroupMember,
   Attachment,

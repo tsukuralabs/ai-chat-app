@@ -7,6 +7,7 @@ const msgRouter = require('./src/routes/msgRoutes');
 const userRouter = require('./src/routes/userRoutes');
 const groupRouter = require('./src/routes/groupRoutes');
 const uploadRouter = require('./src/routes/uploadRoutes');
+const startArchiveJob = require('./src/jobs/archiveChats');
 
 const app = express();
 
@@ -27,6 +28,8 @@ app.use('/', msgRouter);
 app.use('/', userRouter);
 app.use('/', uploadRouter);
 app.use('/', groupRouter);
+
+startArchiveJob();
 
 app.use((req, res) => {
   res.status(404).json({ message: "404 - Route Not Found" });
