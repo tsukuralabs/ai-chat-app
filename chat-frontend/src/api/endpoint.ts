@@ -17,4 +17,5 @@ export const ENDPOINTS = {
   GROUP_MESSAGES: (groupId: number | string) =>
     `${API_BASE_URL}/${groupId}/messages`,
   UPLOAD: import.meta.env.VITE_UPLOAD_URL || `${API_BASE_URL}/upload`,
+  UPLOAD_URL: `${API_BASE_URL}/api/files/upload-url`,
 } as const

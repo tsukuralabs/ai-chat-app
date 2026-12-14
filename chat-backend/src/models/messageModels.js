@@ -11,8 +11,7 @@ const Message = sequelize.define("Message", {
         type: DataTypes.TEXT,
         allowNull: false,
         validate: {
-            notEmpty: true,
-            len: [1, 2000],
+            len: [0, 2000],
         },
     },
     groupId: {

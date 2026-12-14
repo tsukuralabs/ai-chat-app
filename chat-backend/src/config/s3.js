@@ -10,6 +10,8 @@ const secretAccessKey =
 // When deployed to EC2 with an IAM Role later, it will automatically use the IAM Role if keys are removed
 const s3Client = new S3Client({
   region: process.env.AWS_REGION,
+  requestChecksumCalculation: "WHEN_REQUIRED",
+  responseChecksumValidation: "WHEN_REQUIRED",
   ...(accessKeyId && secretAccessKey
     ? {
         credentials: {

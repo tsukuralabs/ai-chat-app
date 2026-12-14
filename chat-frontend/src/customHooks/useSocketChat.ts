@@ -182,9 +182,14 @@ export const useSocketChat = ({
   }, [])
 
   const sendRoomMessage = useCallback(
-    (roomName: string, message: string): void => {
+    (
+      roomName: string,
+      message: string,
+      options?: { attachmentId?: string; clientMessageId?: string },
+    ): Promise<IncomingRoomMessage | void> => {
       const trimmedRoom = roomName.trim()
       const trimmedMessage = message.trim()
+      const attachmentId = options?.attachmentId?.trim()
       const socket = socketRef.current
 
       if (!socket || !socket.connected) {
@@ -195,21 +200,64 @@ export const useSocketChat = ({
         throw new Error('Room ID is required.')
       }
 
-      if (!trimmedMessage) {
+      if (!trimmedMessage && !attachmentId) {
         throw new Error('Message cannot be empty.')
       }
 
-      socket.emit('new-msg', {
-        roomName: trimmedRoom,
-        message: trimmedMessage,
+      if (!attachmentId) {
+        socket.emit('new-msg', {
+          roomName: trimmedRoom,
+          message: trimmedMessage,
+          ...(options?.clientMessageId
+            ? { clientMessageId: options.clientMessageId }
+            : {}),
+        })
+        return Promise.resolve()
+      }
+
+      return new Promise((resolve, reject) => {
+        let settled = false
+        const timer = window.setTimeout(() => {
+          if (!settled) {
+            settled = true
+            reject(new Error('Timed out while sending attachment message.'))
+          }
+        }, 8000)
+
+        socket.emit(
+          'new-msg',
+          {
+            roomName: trimmedRoom,
+            message: trimmedMessage,
+            attachmentId,
+            ...(options?.clientMessageId
+              ? { clientMessageId: options.clientMessageId }
+              : {}),
+          },
+          (ack?: SocketAckResponse<IncomingRoomMessage>) => {
+            if (settled) return
+            settled = true
+            window.clearTimeout(timer)
+            if (!ack?.success || !ack.data) {
+              reject(new Error(ack?.message || 'Failed to send room attachment.'))
+              return
+            }
+            resolve(ack.data)
+          },
+        )
       })
     },
     [],
   )
 
   const sendGroupMessage = useCallback(
-    (groupId: number, message: string): Promise<BackendGroupMessage> => {
+    (
+      groupId: number,
+      message: string,
+      attachmentId?: string,
+    ): Promise<BackendGroupMessage> => {
       const trimmedMessage = message.trim()
+      const normalizedAttachmentId = attachmentId?.trim()
       const socket = socketRef.current
 
       if (!socket || !socket.connected) {
@@ -220,7 +268,7 @@ export const useSocketChat = ({
         return Promise.reject(new Error('Valid groupId is required.'))
       }
 
-      if (!trimmedMessage) {
+      if (!trimmedMessage && !normalizedAttachmentId) {
         return Promise.reject(new Error('Message cannot be empty.'))
       }
 
@@ -235,7 +283,14 @@ export const useSocketChat = ({
 
         socket.emit(
           'send-group-message',
-          { groupId, message: trimmedMessage },
+          {
+            groupId,
+            message: trimmedMessage,
+            text: trimmedMessage,
+            ...(normalizedAttachmentId
+              ? { attachmentId: normalizedAttachmentId }
+              : {}),
+          },
           (ack?: SocketAckResponse<BackendGroupMessage>) => {
             if (settled) return
             settled = true

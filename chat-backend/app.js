@@ -19,7 +19,7 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.get("/", (req, res) => {
-    res.json({ message: "Welcome to ChatMate", success: true });
+  res.json({ message: "Welcome to ChatMate", success: true });
 });
 
 app.use('/', authRouter);
@@ -29,7 +29,7 @@ app.use('/', uploadRouter);
 app.use('/', groupRouter);
 
 app.use((req, res) => {
-    res.status(404).json({ message: "404 - Route Not Found" });
+  res.status(404).json({ message: "404 - Route Not Found" });
 });
 
 

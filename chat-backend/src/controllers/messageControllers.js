@@ -1,5 +1,8 @@
-const { Message, User } = require("../models/associations");
+const { Message, User, Attachment } = require("../models/associations");
 const { validateSendMsg } = require("../helpers/msgValidations");
+const {
+  enrichMessagesWithSignedAttachments,
+} = require("../services/mediaService");
 
 const sendMsg = async (req, res) => {
   try {
@@ -70,28 +73,44 @@ const getMsg = async (req, res) => {
           model: User,
           attributes: ["id", "fullName", "photoUrl"],
         },
+        {
+          model: Attachment,
+          as: "attachments",
+          where: { status: "UPLOADED" },
+          required: false,
+          attributes: [
+            "id",
+            "storageKey",
+            "fileName",
+            "mimeType",
+            "fileSize",
+            "status",
+          ],
+        },
       ],
       order: [["createdAt", "DESC"]],
       limit,
       offset,
     });
 
-    return res.status(200).json({ 
-        success: true, 
-        data: messages, 
-    });
+      const enrichedMessages = await enrichMessagesWithSignedAttachments(messages);
 
-  } catch (err) {
-    console.log("getMsg error:", err.message);
-    return res.status(500).json({
-      success: false,
-      message: "Server error",
-      err: err.message,
-    });
-  }
-};
+      return res.status(200).json({
+        success: true,
+        data: enrichedMessages,
+      });
 
-module.exports = {
-  sendMsg,
-  getMsg,
-};
+    } catch (err) {
+      console.log("getMsg error:", err.message);
+      return res.status(500).json({
+        success: false,
+        message: "Server error",
+        err: err.message,
+      });
+    }
+  };
+
+  module.exports = {
+    sendMsg,
+    getMsg,
+  };

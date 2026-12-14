@@ -5,7 +5,11 @@ const {
   GroupMember,
   Message,
   User,
+  Attachment,
 } = require("../models/associations");
+const {
+  enrichMessagesWithSignedAttachments,
+} = require("../services/mediaService");
 
 const parseId = (val) => {
   const num = Number(val);
@@ -279,13 +283,31 @@ const getGroupMessages = async (req, res) => {
     const messages = await Message.findAll({
       where: { groupId: access.groupId },
       attributes: ["msgId", "message", "userId", "groupId", "createdAt"],
-      include: [{ model: User, attributes: ["id", "fullName", "photoUrl"] }],
+      include: [
+        { model: User, attributes: ["id", "fullName", "photoUrl"] },
+        {
+          model: Attachment,
+          as: "attachments",
+          where: { status: "UPLOADED" },
+          required: false,
+          attributes: [
+            "id",
+            "storageKey",
+            "fileName",
+            "mimeType",
+            "fileSize",
+            "status",
+          ],
+        },
+      ],
       order: [["createdAt", "DESC"]],
       limit,
       offset: (page - 1) * limit,
     });
 
-    return res.status(200).json({ success: true, data: messages });
+    const enrichedMessages = await enrichMessagesWithSignedAttachments(messages);
+
+    return res.status(200).json({ success: true, data: enrichedMessages });
   } catch (err) {
     console.error("getGroupMessages error:", err.message);
     return res.status(500).json({ success: false, message: "Server error" });

@@ -121,6 +121,8 @@ export interface ChatWindowProps {
     text: string,
     file?: File | null,
   ) => Promise<boolean | void> | void
+  onRetryUpload?: (messageId: string) => Promise<void> | void
+  onDismissFailedUpload?: (roomId: string, messageId: string) => void
   onLoadOlderMessages?: () => Promise<void> | void
   onLeaveRoom?: (roomId: string) => void
   onRefreshGroup?: (groupId: number) => void
@@ -156,6 +158,8 @@ export function ChatWindow({
   groupActionError = null,
   onClearGroupActionError,
   onSendMessage,
+  onRetryUpload,
+  onDismissFailedUpload,
   onLoadOlderMessages,
   onLeaveRoom,
   onRefreshGroup,
@@ -221,7 +225,7 @@ export function ChatWindow({
     if (!file) return
     if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
       setFileError(
-        `File "${file.name}" (${formatFileSize(file.size)}) exceeds the 10 MB limit.`,
+        `File "${file.name}" (${formatFileSize(file.size)}) exceeds the 20 MB limit.`,
       )
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
@@ -268,7 +272,7 @@ export function ChatWindow({
   const handleDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     setIsDraggingFile(false)
-    if (sendingMessage || uploadingFile) return
+    if (sendingMessage) return
     const droppedFile = event.dataTransfer.files?.[0]
     handleSelectFile(droppedFile)
   }
@@ -276,7 +280,7 @@ export function ChatWindow({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmed = draft.trim()
-    if ((!trimmed && !selectedFile) || sendingMessage || uploadingFile) return
+    if ((!trimmed && !selectedFile) || sendingMessage) return
 
     const fileToSend = selectedFile
     const result = await onSendMessage(trimmed, fileToSend)
@@ -469,7 +473,11 @@ export function ChatWindow({
                     message.isOwn
                       ? 'chat-message-bubble--outgoing'
                       : 'chat-message-bubble--incoming'
-                  }`}
+                  } ${
+                    message.uploadState === 'failed'
+                      ? 'chat-message-bubble--upload-failed'
+                      : ''
+                  }`.trim()}
                 >
                   {media.length > 0 ? (
                     <div className="chat-message-media">
@@ -480,6 +488,66 @@ export function ChatWindow({
                           isOwn={message.isOwn}
                         />
                       ))}
+                    </div>
+                  ) : null}
+
+                  {message.uploadState === 'uploading' ||
+                  message.uploadState === 'retrying' ? (
+                    <div className="chat-message-upload-status">
+                      <div className="chat-message-upload-status__row">
+                        <span className="chat-message-upload-status__label">
+                          {message.uploadState === 'retrying'
+                            ? `Retrying upload (${message.uploadAttempt ?? 1}/3)...`
+                            : `Uploading${
+                                typeof message.uploadProgress === 'number'
+                                  ? ` ${message.uploadProgress}%`
+                                  : '...'
+                              }`}
+                        </span>
+                      </div>
+                      <div
+                        className="chat-message-upload-status__bar"
+                        role="progressbar"
+                        aria-valuenow={message.uploadProgress ?? 0}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div
+                          className="chat-message-upload-status__fill"
+                          style={{
+                            width: `${message.uploadProgress ?? 0}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {message.uploadState === 'failed' ? (
+                    <div className="chat-message-upload-failed">
+                      <button
+                        type="button"
+                        className="chat-message-upload-failed__retry"
+                        onClick={() => void onRetryUpload?.(message.id)}
+                      >
+                        Tap to retry
+                      </button>
+                      {message.uploadError ? (
+                        <span className="chat-message-upload-failed__error">
+                          {message.uploadError}
+                        </span>
+                      ) : null}
+                      {onDismissFailedUpload ? (
+                        <button
+                          type="button"
+                          className="chat-message-upload-failed__dismiss"
+                          onClick={() =>
+                            onDismissFailedUpload(roomId, message.id)
+                          }
+                          aria-label="Discard failed upload"
+                        >
+                          Discard
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -573,15 +641,15 @@ export function ChatWindow({
           onChange={handleFileInputChange}
           className="chat-window__file-input"
           aria-label="Attach media or file"
-          disabled={sendingMessage || uploadingFile}
+          disabled={sendingMessage}
         />
         <button
           type="button"
           className="chat-window__attach-btn"
           onClick={() => fileInputRef.current?.click()}
-          disabled={sendingMessage || uploadingFile}
-          aria-label="Attach file (max 10 MB)"
-          title="Attach file (max 10 MB)"
+          disabled={sendingMessage}
+          aria-label="Attach file (max 20 MB)"
+          title="Attach file (max 20 MB)"
         >
           <PaperclipIcon width={18} height={18} />
         </button>
@@ -604,14 +672,8 @@ export function ChatWindow({
           type="submit"
           variant="primary"
           size="md"
-          loading={sendingMessage || uploadingFile}
-          loadingText={
-            uploadingFile
-              ? uploadProgress !== null
-                ? `${uploadProgress}%`
-                : 'Uploading...'
-              : 'Sending...'
-          }
+          loading={sendingMessage}
+          loadingText="Sending..."
           disabled={!draft.trim() && !selectedFile}
           rightIcon={<SendIcon width={16} height={16} />}
         >

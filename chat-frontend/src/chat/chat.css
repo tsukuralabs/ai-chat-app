@@ -1078,3 +1078,85 @@
   flex-shrink: 0;
   opacity: 0.85;
 }
+
+.chat-message-upload-status {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.chat-message-upload-status__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-message-upload-status__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.chat-message-upload-status__bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.chat-message-upload-status__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: width 0.15s ease;
+}
+
+.chat-message-bubble--upload-failed {
+  border: 1px solid rgba(254, 202, 202, 0.75);
+}
+
+.chat-message-upload-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.2);
+}
+
+.chat-message-upload-failed__retry {
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.chat-message-upload-failed__retry:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.chat-message-upload-failed__error {
+  font-size: 0.72rem;
+  opacity: 0.92;
+  word-break: break-word;
+}
+
+.chat-message-upload-failed__dismiss {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.72rem;
+  text-decoration: underline;
+  padding: 0;
+  cursor: pointer;
+}

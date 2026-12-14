@@ -49,6 +49,18 @@ export interface ChatUser {
   unreadCount?: number
 }
 
+export type MessageUploadState = 'uploading' | 'retrying' | 'failed'
+
+export interface AttachmentPayload {
+  id: string
+  storageKey: string
+  fileName: string
+  mimeType: string
+  fileSize: number
+  status?: 'PENDING' | 'UPLOADED'
+  url?: string | null
+}
+
 export interface ChatMessage {
   id: string
   msgId?: number
@@ -59,6 +71,13 @@ export interface ChatMessage {
   mediaUrl?: string
   fileName?: string
   fileType?: string
+  fileSize?: number
+  attachmentId?: string
+  attachments?: AttachmentPayload[]
+  uploadState?: MessageUploadState
+  uploadProgress?: number
+  uploadAttempt?: number
+  uploadError?: string
   timestamp: string
   createdAt?: string
   isOwn: boolean
@@ -98,6 +117,14 @@ export interface IncomingRoomMessage {
   message: string
   createdAt?: string
   msgId?: number
+  clientMessageId?: string
+  attachmentId?: string
+  mediaUrl?: string
+  fileUrl?: string
+  fileName?: string
+  fileType?: string
+  fileSize?: number
+  attachments?: AttachmentPayload[]
 }
 
 export interface GetMessagesResponse {
@@ -160,6 +187,13 @@ export interface BackendGroupMessage {
   userId: number
   createdAt: string
   User?: BackendGroupMessageUser | null
+  attachmentId?: string
+  mediaUrl?: string
+  fileUrl?: string
+  fileName?: string
+  fileType?: string
+  fileSize?: number
+  attachments?: AttachmentPayload[]
 }
 
 export interface CreateGroupPayload {
@@ -238,6 +272,24 @@ export interface UploadFileResponse {
   fileType: string
   roomId?: string
   data?: IncomingReceiveMessage
+}
+
+export interface PresignedUploadUrlRequest {
+  groupId?: number
+  roomId?: string
+  fileName: string
+  mimeType: string
+  fileSize: number
+}
+
+export interface PresignedUploadUrlResponse {
+  success: boolean
+  uploadUrl: string
+  attachmentId: string
+  storageKey: string
+  expiresIn: number
+  message?: string
+  error?: string
 }
 
 export type ChatMediaKind = 'image' | 'video' | 'audio' | 'file'

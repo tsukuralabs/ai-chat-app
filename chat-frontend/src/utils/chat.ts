@@ -131,6 +131,15 @@ export function mapGroupMessageToChatMessage(
     payload.User?.emailId?.trim() ||
     (isOwn ? currentUserName || 'You' : `User #${payload.userId}`)
 
+  const primaryAttachment = payload.attachments?.[0]
+  const mediaUrl =
+    (
+      payload.mediaUrl ||
+      payload.fileUrl ||
+      primaryAttachment?.url ||
+      undefined
+    )?.trim() || undefined
+
   return {
     id: `group-msg-${payload.msgId}`,
     msgId: payload.msgId,
@@ -138,6 +147,12 @@ export function mapGroupMessageToChatMessage(
     senderName,
     senderPhotoUrl: payload.User?.photoUrl ?? null,
     text: payload.message,
+    mediaUrl,
+    fileName: payload.fileName ?? primaryAttachment?.fileName,
+    fileType: payload.fileType ?? primaryAttachment?.mimeType,
+    fileSize: payload.fileSize ?? primaryAttachment?.fileSize,
+    attachmentId: payload.attachmentId ?? primaryAttachment?.id,
+    attachments: payload.attachments,
     timestamp: formatMessageTime(createdAt),
     createdAt,
     isOwn,
@@ -183,7 +198,18 @@ export function mapRoomMessageToChatMessage(
   const uniqueId =
     payload.msgId !== undefined
       ? `room-msg-${payload.msgId}`
-      : `room-msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      : payload.clientMessageId
+        ? `room-msg-${payload.clientMessageId}`
+        : `room-msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+
+  const primaryAttachment = payload.attachments?.[0]
+  const mediaUrl =
+    (
+      payload.mediaUrl ||
+      payload.fileUrl ||
+      primaryAttachment?.url ||
+      undefined
+    )?.trim() || undefined
 
   return {
     id: uniqueId,
@@ -191,6 +217,12 @@ export function mapRoomMessageToChatMessage(
     senderId: payload.userId !== undefined ? String(payload.userId) : senderName,
     senderName,
     text: payload.message,
+    mediaUrl,
+    fileName: payload.fileName ?? primaryAttachment?.fileName,
+    fileType: payload.fileType ?? primaryAttachment?.mimeType,
+    fileSize: payload.fileSize ?? primaryAttachment?.fileSize,
+    attachmentId: payload.attachmentId ?? primaryAttachment?.id,
+    attachments: payload.attachments,
     timestamp: formatMessageTime(createdAt),
     createdAt,
     isOwn,
@@ -342,7 +374,11 @@ function classifyMediaUrl(
 ): ParsedChatMedia | null {
   try {
     const parsed = new URL(rawUrl)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    if (
+      parsed.protocol !== 'http:' &&
+      parsed.protocol !== 'https:' &&
+      parsed.protocol !== 'blob:'
+    ) {
       return null
     }
 
@@ -530,21 +566,21 @@ export function loadPersistedChatState(storageKey: string): PersistedChatState {
     const parsed = JSON.parse(raw) as Partial<PersistedChatState>
     const personalRooms = Array.isArray(parsed.personalRooms)
       ? parsed.personalRooms.filter(
-          (room): room is ChatUser =>
-            Boolean(room) &&
-            typeof room.id === 'string' &&
-            typeof room.emailId === 'string',
-        )
+        (room): room is ChatUser =>
+          Boolean(room) &&
+          typeof room.id === 'string' &&
+          typeof room.emailId === 'string',
+      )
       : []
 
     const groups = Array.isArray(parsed.groups)
       ? parsed.groups.filter(
-          (group): group is ChatUser =>
-            Boolean(group) &&
-            typeof group.id === 'string' &&
-            typeof group.fullName === 'string' &&
-            typeof group.groupId === 'number',
-        )
+        (group): group is ChatUser =>
+          Boolean(group) &&
+          typeof group.id === 'string' &&
+          typeof group.fullName === 'string' &&
+          typeof group.groupId === 'number',
+      )
       : []
 
     const roomIds = new Set([
@@ -570,13 +606,13 @@ export function loadPersistedChatState(storageKey: string): PersistedChatState {
 
     const activeRoomId =
       typeof parsed.activeRoomId === 'string' &&
-      roomIds.has(parsed.activeRoomId)
+        roomIds.has(parsed.activeRoomId)
         ? parsed.activeRoomId
         : null
 
     const selectedUserId =
       typeof parsed.selectedUserId === 'string' &&
-      roomIds.has(parsed.selectedUserId)
+        roomIds.has(parsed.selectedUserId)
         ? parsed.selectedUserId
         : null
 

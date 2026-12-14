@@ -12,11 +12,20 @@ import type {
   GetUserGroupsResponse,
   GroupActionResponse,
   HealthResponse,
+  PresignedUploadUrlRequest,
+  PresignedUploadUrlResponse,
   SendMessageResponse,
   UploadFileResponse,
   VerifyUserResponse,
 } from '../types/chat'
 import { getAuthToken } from '../utils/auth'
+import {
+  compressImageBeforeUpload,
+  MAX_UPLOAD_FILE_SIZE_BYTES,
+  putFileToPresignedUrlWithRetry,
+} from '../utils/fileUpload'
+
+export { MAX_UPLOAD_FILE_SIZE_BYTES }
 
 export class ApiError extends Error {
   status: number
@@ -248,7 +257,85 @@ export async function getGroupMessagesApi(
   )
 }
 
-export const MAX_UPLOAD_FILE_SIZE_BYTES = 10 * 1024 * 1024
+export interface DirectS3UploadOptions {
+  groupId?: number
+  roomId?: string
+  token?: string | null
+  signal?: AbortSignal
+  onUploadProgress?: (progressPercent: number) => void
+  onRetry?: (attempt: number, maxRetries: number, error: Error) => void
+}
+
+export interface DirectS3UploadResult {
+  attachmentId: string
+  storageKey: string
+  file: File
+}
+
+export async function requestPresignedUploadUrlApi(
+  payload: PresignedUploadUrlRequest,
+  token?: string | null,
+): Promise<PresignedUploadUrlResponse> {
+  return requestJson<PresignedUploadUrlResponse>(
+    ENDPOINTS.UPLOAD_URL,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+    },
+    'Failed to initialize file upload.',
+  )
+}
+
+/**
+ * Compresses large images on the client, requests a short-lived S3 pre-signed
+ * PUT URL from the backend, and uploads the file directly to S3 with retries.
+ */
+export async function uploadFileDirectToS3Api(
+  rawFile: File,
+  {
+    groupId,
+    roomId,
+    token,
+    signal,
+    onUploadProgress,
+    onRetry,
+  }: DirectS3UploadOptions,
+): Promise<DirectS3UploadResult> {
+  const preparedFile = await compressImageBeforeUpload(rawFile)
+
+  if (preparedFile.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
+    throw new ApiError('File size exceeds the 20 MB limit.', 400)
+  }
+
+  const mimeType = preparedFile.type || 'application/octet-stream'
+  const presigned = await requestPresignedUploadUrlApi(
+    {
+      ...(groupId ? { groupId } : {}),
+      ...(roomId ? { roomId } : {}),
+      fileName: preparedFile.name,
+      mimeType,
+      fileSize: preparedFile.size,
+    },
+    token,
+  )
+
+  if (!presigned.uploadUrl || !presigned.attachmentId) {
+    throw new ApiError('Server did not return a valid S3 upload URL.', 502)
+  }
+
+  await putFileToPresignedUrlWithRetry(presigned.uploadUrl, preparedFile, {
+    signal,
+    onUploadProgress,
+    onRetry,
+  })
+
+  return {
+    attachmentId: presigned.attachmentId,
+    storageKey: presigned.storageKey,
+    file: preparedFile,
+  }
+}
 
 export interface UploadFileOptions {
   roomId: string
@@ -264,7 +351,7 @@ export async function uploadFileApi(
   { roomId, sender, message, token, onUploadProgress, signal }: UploadFileOptions,
 ): Promise<UploadFileResponse> {
   if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
-    throw new ApiError('File size exceeds the 10 MB limit.', 400)
+    throw new ApiError('File size exceeds the 20 MB limit.', 400)
   }
 
   const trimmedRoomId = roomId.trim()

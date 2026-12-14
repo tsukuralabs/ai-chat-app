@@ -2,12 +2,26 @@ const { PutObjectCommand } = require("@aws-sdk/client-s3");
 const crypto = require("crypto");
 const path = require("path");
 const s3Client = require("../config/s3");
-const { User, GroupMember, Message } = require("../models/associations");
+const {
+  User,
+  GroupMember,
+  Message,
+  Attachment,
+} = require("../models/associations");
 const {
   createPersonalRoomId,
   normalizeEmail,
   parsePersonalRoomId,
 } = require("../helpers/roomHelpers");
+const {
+  MAX_ATTACHMENT_SIZE_BYTES,
+  PRESIGNED_PUT_EXPIRES_SECONDS,
+  sanitizeFileName,
+  normalizeMimeType,
+  isAllowedMimeType,
+  buildStorageKey,
+  createPresignedPutUrl,
+} = require("../services/mediaService");
 
 const MAX_MESSAGE_LENGTH = 2000;
 
@@ -287,4 +301,146 @@ const uploadFile = async (req, res) => {
   }
 };
 
-module.exports = { uploadFile };
+/**
+ * POST /api/files/upload-url
+ * Validates permissions, file metadata, inserts a PENDING attachment record,
+ * and returns a short-lived S3 pre-signed PUT URL for direct client upload.
+ */
+const createPresignedUploadUrl = async (req, res) => {
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        error: "Unauthorized.",
+        message: "Unauthorized.",
+      });
+    }
+
+    const senderRecord = await User.findByPk(req.user.id, {
+      attributes: ["id", "fullName", "emailId", "photoUrl"],
+    });
+
+    if (!senderRecord) {
+      return res.status(401).json({
+        success: false,
+        error: "Unauthorized.",
+        message: "Unauthorized.",
+      });
+    }
+
+    const sender = senderRecord.get({ plain: true });
+    const {
+      groupId: rawGroupId,
+      roomId: rawRoomId,
+      fileName: rawFileName,
+      mimeType: rawMimeType,
+      fileType: rawFileType,
+      fileSize: rawFileSize,
+    } = req.body || {};
+
+    let resolvedRoomId =
+      typeof rawRoomId === "string" ? rawRoomId.trim() : "";
+    let parsedGroupId = null;
+
+    if (rawGroupId !== undefined && rawGroupId !== null && rawGroupId !== "") {
+      const numericGroupId = Number(rawGroupId);
+      if (!Number.isInteger(numericGroupId) || numericGroupId <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid groupId.",
+          message: "Invalid groupId.",
+        });
+      }
+      resolvedRoomId = `group:${numericGroupId}`;
+    }
+
+    if (
+      !resolvedRoomId ||
+      (!resolvedRoomId.startsWith("group:") &&
+        !resolvedRoomId.startsWith("room:"))
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "A valid groupId or roomId is required.",
+        message: "A valid groupId or roomId is required.",
+      });
+    }
+
+    const access = await authorizeRoomAccess(resolvedRoomId, sender, res);
+    if (!access) return;
+    parsedGroupId = access.parsedGroupId;
+
+    const parsedFileSize = Number(rawFileSize);
+    if (
+      !Number.isFinite(parsedFileSize) ||
+      parsedFileSize <= 0 ||
+      parsedFileSize > MAX_ATTACHMENT_SIZE_BYTES
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: `File size must be between 1 byte and ${MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024)} MB.`,
+        message: `File size must be between 1 byte and ${MAX_ATTACHMENT_SIZE_BYTES / (1024 * 1024)} MB.`,
+      });
+    }
+
+    const safeFileName = sanitizeFileName(rawFileName);
+    const mimeType = normalizeMimeType(
+      rawMimeType || rawFileType,
+      safeFileName,
+    );
+
+    if (!isAllowedMimeType(mimeType)) {
+      return res.status(400).json({
+        success: false,
+        error: "Unsupported file type.",
+        message: "Unsupported file type.",
+      });
+    }
+
+    const attachmentId = crypto.randomUUID();
+    const storageKey = buildStorageKey({
+      groupId: parsedGroupId,
+      roomId: resolvedRoomId,
+      attachmentId,
+      fileName: safeFileName,
+      mimeType,
+    });
+
+    const uploadUrl = await createPresignedPutUrl({
+      storageKey,
+      mimeType,
+      expiresIn: PRESIGNED_PUT_EXPIRES_SECONDS,
+    });
+
+    await Attachment.create({
+      id: attachmentId,
+      messageId: null,
+      groupId: parsedGroupId,
+      roomId: resolvedRoomId,
+      uploaderId: sender.id,
+      storageKey,
+      fileName: safeFileName,
+      mimeType,
+      fileSize: Math.round(parsedFileSize),
+      status: "PENDING",
+    });
+
+    return res.status(200).json({
+      success: true,
+      uploadUrl,
+      attachmentId,
+      storageKey,
+      expiresIn: PRESIGNED_PUT_EXPIRES_SECONDS,
+    });
+  } catch (error) {
+    console.error("Presigned Upload URL Error:", error);
+    const status = error.status || 500;
+    return res.status(status).json({
+      success: false,
+      error: error.message || "Failed to generate upload URL.",
+      message: error.message || "Failed to generate upload URL.",
+    });
+  }
+};
+
+module.exports = { uploadFile, createPresignedUploadUrl };

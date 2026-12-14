@@ -1,18 +1,8 @@
-// const User = require("./userModels");
-// const Message = require("./messageModels");
-
-// User.hasMany(Message, { foreignKey: "userId", onDelete: "CASCADE" });
-// Message.belongsTo(User, { foreignKey: "userId" });
-
-// module.exports = {
-//   User,
-//   Message,
-// };
-
 const User = require("./userModels");
 const Message = require("./messageModels");
 const Group = require("./groupModels");
 const GroupMember = require("./groupMemberModels");
+const Attachment = require("./attachmentModels");
 
 // User <-> Message
 User.hasMany(Message, { foreignKey: "userId", onDelete: "CASCADE" });
@@ -45,9 +35,34 @@ GroupMember.belongsTo(User, { foreignKey: "userId" });
 User.hasMany(Group, { foreignKey: "createdBy", as: "createdGroups" });
 Group.belongsTo(User, { foreignKey: "createdBy", as: "creator" });
 
+// Message <-> Attachment
+Message.hasMany(Attachment, {
+  foreignKey: "messageId",
+  as: "attachments",
+  onDelete: "CASCADE",
+});
+Attachment.belongsTo(Message, { foreignKey: "messageId" });
+
+// Group <-> Attachment
+Group.hasMany(Attachment, {
+  foreignKey: "groupId",
+  as: "attachments",
+  onDelete: "CASCADE",
+});
+Attachment.belongsTo(Group, { foreignKey: "groupId" });
+
+// User (uploader) <-> Attachment
+User.hasMany(Attachment, {
+  foreignKey: "uploaderId",
+  as: "uploadedAttachments",
+  onDelete: "CASCADE",
+});
+Attachment.belongsTo(User, { foreignKey: "uploaderId", as: "uploader" });
+
 module.exports = {
   User,
   Message,
   Group,
   GroupMember,
+  Attachment,
 };
