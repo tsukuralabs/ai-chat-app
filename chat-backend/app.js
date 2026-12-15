@@ -8,6 +8,7 @@ const userRouter = require('./src/routes/userRoutes');
 const groupRouter = require('./src/routes/groupRoutes');
 const uploadRouter = require('./src/routes/uploadRoutes');
 const startArchiveJob = require('./src/jobs/archiveChats');
+const geminiRouter = require('./src/routes/geminiRoutes');
 
 const app = express();
 
@@ -28,6 +29,7 @@ app.use('/', msgRouter);
 app.use('/', userRouter);
 app.use('/', uploadRouter);
 app.use('/', groupRouter);
+app.use('/', geminiRouter);
 
 startArchiveJob();
 

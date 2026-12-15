@@ -112,12 +112,12 @@ export function ChatPage() {
         return prev.map((item) =>
           item.id === mapped.id
             ? {
-                ...item,
-                ...mapped,
-                members: mapped.members ?? item.members,
-                groupRole: mapped.groupRole ?? item.groupRole,
-                unreadCount: resetUnread ? 0 : item.unreadCount ?? 0,
-              }
+              ...item,
+              ...mapped,
+              members: mapped.members ?? item.members,
+              groupRole: mapped.groupRole ?? item.groupRole,
+              unreadCount: resetUnread ? 0 : item.unreadCount ?? 0,
+            }
             : item,
         )
       })
@@ -370,12 +370,12 @@ export function ChatPage() {
       prev.map((item) =>
         item.id === user.id
           ? {
-              ...item,
-              unreadCount: 0,
-              lastSeen: isConnected
-                ? 'Joined personal room'
-                : 'Socket disconnected',
-            }
+            ...item,
+            unreadCount: 0,
+            lastSeen: isConnected
+              ? 'Joined personal room'
+              : 'Socket disconnected',
+          }
           : item,
       ),
     )
@@ -405,9 +405,8 @@ export function ChatPage() {
   return (
     <main className="chat-shell-page">
       <div
-        className={`chat-shell-card ${
-          mobileChatOpen ? 'chat-shell-card--chat-open' : ''
-        }`.trim()}
+        className={`chat-shell-card ${mobileChatOpen ? 'chat-shell-card--chat-open' : ''
+          }`.trim()}
       >
         <UserSidebar
           users={users}
@@ -433,6 +432,7 @@ export function ChatPage() {
           selectedUser={selectedUser}
           messages={selectedMessages}
           currentUserId={currentUser.id}
+          authToken={token}
           connectionStatus={connectionStatus}
           sendingMessage={roomMessaging.sendingMessage}
           uploadingFile={roomMessaging.uploadingFile}

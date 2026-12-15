@@ -12,9 +12,15 @@ import type {
   GetUserGroupsResponse,
   GroupActionResponse,
   HealthResponse,
+  PredictTypingPayload,
+  PredictTypingResponse,
   PresignedUploadUrlRequest,
   PresignedUploadUrlResponse,
   SendMessageResponse,
+  SmartRepliesPayload,
+  SmartRepliesResponse,
+  TranslateMessagePayload,
+  TranslateMessageResponse,
   UploadFileResponse,
   VerifyUserResponse,
 } from '../types/chat'
@@ -254,6 +260,68 @@ export async function getGroupMessagesApi(
       headers: buildAuthHeaders(token),
     },
     'Failed to fetch group messages.',
+  )
+}
+
+export interface AiRequestOptions {
+  token?: string | null
+  signal?: AbortSignal
+}
+
+/**
+ * Fetches real-time predictive typing continuations for the current message draft.
+ */
+export async function predictTypingApi(
+  payload: PredictTypingPayload,
+  { token, signal }: AiRequestOptions = {},
+): Promise<PredictTypingResponse> {
+  return requestJson<PredictTypingResponse>(
+    ENDPOINTS.PREDICT_TYPING,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+      signal,
+    },
+    'Failed to fetch typing suggestions.',
+  )
+}
+
+/**
+ * Fetches contextual smart-reply options for the latest incoming message.
+ */
+export async function smartRepliesApi(
+  payload: SmartRepliesPayload,
+  { token, signal }: AiRequestOptions = {},
+): Promise<SmartRepliesResponse> {
+  return requestJson<SmartRepliesResponse>(
+    ENDPOINTS.SMART_REPLIES,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+      signal,
+    },
+    'Failed to fetch smart replies.',
+  )
+}
+
+/**
+ * Translates a chat message into the user's preferred target language.
+ */
+export async function translateMessageApi(
+  payload: TranslateMessagePayload,
+  { token, signal }: AiRequestOptions = {},
+): Promise<TranslateMessageResponse> {
+  return requestJson<TranslateMessageResponse>(
+    ENDPOINTS.TRANSLATE,
+    {
+      method: 'POST',
+      headers: buildAuthHeaders(token),
+      body: JSON.stringify(payload),
+      signal,
+    },
+    'Failed to translate message.',
   )
 }
 

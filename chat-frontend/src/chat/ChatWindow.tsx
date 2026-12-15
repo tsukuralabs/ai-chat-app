@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent } from 'react'
+import type {
+  ChangeEvent,
+  ClipboardEvent,
+  DragEvent,
+  FormEvent,
+  KeyboardEvent,
+} from 'react'
 import { MAX_UPLOAD_FILE_SIZE_BYTES } from '../api/chatApi'
+import {
+  appendTypingSuggestion,
+  useAiSuggestions,
+} from '../customHooks/useAiSuggestions'
+import {
+  TRANSLATION_LANGUAGE_OPTIONS,
+  useMessageTranslation,
+} from '../customHooks/useMessageTranslation'
 import type {
   ChatMessage,
   ChatUser,
@@ -16,6 +30,8 @@ import {
   FileIcon,
   PaperclipIcon,
   SendIcon,
+  SparklesIcon,
+  TranslateIcon,
   UsersIcon,
   XIcon,
 } from '../components/Icons'
@@ -102,6 +118,7 @@ export interface ChatWindowProps {
   selectedUser: ChatUser | null
   messages: ChatMessage[]
   currentUserId?: number | string
+  authToken?: string | null
   connectionStatus: SocketConnectionStatus
   sendingMessage?: boolean
   uploadingFile?: boolean
@@ -142,6 +159,7 @@ export function ChatWindow({
   selectedUser,
   messages,
   currentUserId,
+  authToken,
   connectionStatus,
   sendingMessage = false,
   uploadingFile = false,
@@ -177,6 +195,34 @@ export function ChatWindow({
   const [isInfoOpen, setIsInfoOpen] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const composerInputRef = useRef<HTMLInputElement | null>(null)
+
+  const activeRoomId = selectedUser ? (selectedUser.roomId ?? selectedUser.id) : null
+  const {
+    typingSuggestions,
+    loadingTypingSuggestions,
+    smartReplies,
+    loadingSmartReplies,
+    markTypingSuggestionAccepted,
+    clearSmartReplies,
+  } = useAiSuggestions({
+    roomId: activeRoomId,
+    messages,
+    draft,
+    token: authToken,
+    disabled: !selectedUser || sendingMessage,
+  })
+
+  const {
+    preferredLanguage,
+    setPreferredLanguage,
+    toggleOriginalMessage,
+    getMessageTranslationView,
+  } = useMessageTranslation({
+    messages,
+    currentUserId,
+    token: authToken,
+  })
 
   const previewUrl = useMemo(() => {
     if (!selectedFile || !selectedFile.type.startsWith('image/')) {
@@ -287,8 +333,46 @@ export function ChatWindow({
     if (result !== false) {
       setDraft('')
       clearSelectedFile()
+      clearSmartReplies()
     }
   }
+
+  const handleAcceptTypingSuggestion = (suggestion: string) => {
+    const nextDraft = appendTypingSuggestion(draft, suggestion)
+    markTypingSuggestionAccepted(nextDraft)
+    setDraft(nextDraft)
+    composerInputRef.current?.focus()
+  }
+
+  const handleSelectSmartReply = async (reply: string) => {
+    if (sendingMessage) return
+    clearSmartReplies()
+    const result = await onSendMessage(reply)
+    if (result === false) {
+      setDraft(reply)
+      composerInputRef.current?.focus()
+    }
+  }
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.key === 'Tab' &&
+      !event.shiftKey &&
+      typingSuggestions.length > 0 &&
+      draft.trim().length >= 2
+    ) {
+      event.preventDefault()
+      handleAcceptTypingSuggestion(typingSuggestions[0])
+    }
+  }
+
+  const showTypingBar =
+    draft.trim().length >= 2 &&
+    (typingSuggestions.length > 0 || loadingTypingSuggestions)
+  const showSmartReplyBar =
+    draft.trim().length === 0 &&
+    !selectedFile &&
+    (smartReplies.length > 0 || loadingSmartReplies)
 
   const roomId = selectedUser.roomId ?? selectedUser.id
   const activeError = sendError || fileError
@@ -398,6 +482,28 @@ export function ChatWindow({
             </CMText>
           </div>
 
+          <label
+            className="chat-window__translate-select-wrap"
+            title="Preferred message language"
+          >
+            <TranslateIcon width={14} height={14} />
+            <select
+              className="chat-window__translate-select"
+              aria-label="Preferred translation language"
+              value={preferredLanguage ?? ''}
+              onChange={(e) =>
+                setPreferredLanguage(e.target.value ? e.target.value : null)
+              }
+            >
+              <option value="">Original</option>
+              {TRANSLATION_LANGUAGE_OPTIONS.map((language) => (
+                <option key={language} value={language}>
+                  {language}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {selectedUser.isGroup ? (
             <CMButton
               variant="ghost"
@@ -446,6 +552,9 @@ export function ChatWindow({
         ) : (
           messages.map((message) => {
             const { captionText, media } = resolveChatMessageMedia(message)
+            const translation = captionText
+              ? getMessageTranslationView(message, captionText)
+              : null
 
             return (
               <div
@@ -552,13 +661,40 @@ export function ChatWindow({
                   ) : null}
 
                   {captionText ? (
-                    <CMText
-                      variant="body"
-                      color={message.isOwn ? 'inverse' : 'default'}
-                      className="chat-message-bubble__text"
-                    >
-                      {captionText}
-                    </CMText>
+                    <>
+                      <CMText
+                        variant="body"
+                        color={message.isOwn ? 'inverse' : 'default'}
+                        className="chat-message-bubble__text"
+                      >
+                        {translation ? translation.displayText : captionText}
+                      </CMText>
+
+                      {translation?.hasTranslation ? (
+                        <div className="chat-message-translation">
+                          <span className="chat-message-translation__meta">
+                            {translation.showingOriginal
+                              ? 'Original'
+                              : translation.detectedLanguage
+                                ? `Translated from ${translation.detectedLanguage}`
+                                : `Translated to ${translation.targetLanguage ?? ''}`}
+                          </span>
+                          <button
+                            type="button"
+                            className="chat-message-translation__toggle"
+                            onClick={() => toggleOriginalMessage(message.id)}
+                          >
+                            {translation.showingOriginal
+                              ? 'Show translation'
+                              : 'See original'}
+                          </button>
+                        </div>
+                      ) : translation?.isTranslating ? (
+                        <span className="chat-message-translation__status">
+                          Translating...
+                        </span>
+                      ) : null}
+                    </>
                   ) : null}
 
                   <CMText
@@ -634,6 +770,66 @@ export function ChatWindow({
         </div>
       ) : null}
 
+      {showTypingBar || showSmartReplyBar ? (
+        <div
+          className="chat-window__ai-bar"
+          aria-live="polite"
+          aria-label={showTypingBar ? 'Typing suggestions' : 'Smart replies'}
+        >
+          <span className="chat-window__ai-label">
+            <SparklesIcon width={14} height={14} />
+            <span>{showTypingBar ? 'Suggest' : 'Reply'}</span>
+          </span>
+
+          {showTypingBar ? (
+            typingSuggestions.length > 0 ? (
+              <div className="chat-window__ai-chips">
+                {typingSuggestions.map((suggestion, index) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="chat-window__ai-chip chat-window__ai-chip--typing"
+                    onClick={() => handleAcceptTypingSuggestion(suggestion)}
+                    title={
+                      index === 0
+                        ? `Insert "${suggestion}" (Tab)`
+                        : `Insert "${suggestion}"`
+                    }
+                  >
+                    <span>{suggestion}</span>
+                    {index === 0 ? (
+                      <kbd className="chat-window__ai-kbd">Tab</kbd>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="chat-window__ai-loading">
+                Predicting continuation...
+              </span>
+            )
+          ) : smartReplies.length > 0 ? (
+            <div className="chat-window__ai-chips">
+              {smartReplies.map((reply) => (
+                <button
+                  key={reply}
+                  type="button"
+                  className="chat-window__ai-chip"
+                  onClick={() => void handleSelectSmartReply(reply)}
+                  disabled={sendingMessage}
+                >
+                  {reply}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="chat-window__ai-loading">
+              Generating smart replies...
+            </span>
+          )}
+        </div>
+      ) : null}
+
       <form className="chat-window__composer" onSubmit={handleSubmit}>
         <input
           ref={fileInputRef}
@@ -654,9 +850,11 @@ export function ChatWindow({
           <PaperclipIcon width={18} height={18} />
         </button>
         <input
+          ref={composerInputRef}
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={handleComposerKeyDown}
           onPaste={handlePaste}
           placeholder={
             selectedFile

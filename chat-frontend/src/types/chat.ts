@@ -300,3 +300,40 @@ export interface ParsedChatMedia {
   fileName: string
   extension: string
 }
+
+export interface AiContextMessage {
+  sender: 'me' | 'other'
+  text: string
+}
+
+export interface AiUserStyle {
+  tone?: string
+  useEmojis?: boolean
+  sampleMessages?: string[]
+}
+
+export interface PredictTypingPayload {
+  draftText: string
+  recentMessages?: AiContextMessage[]
+  userStyle?: AiUserStyle | null
+}
+
+export interface PredictTypingResponse {
+  success: boolean
+  suggestions: string[]
+  message?: string
+  error?: string
+}
+
+export interface SmartRepliesPayload {
+  incomingMessage: string
+  recentMessages?: AiContextMessage[]
+  userStyle?: AiUserStyle | null
+}
+
+export interface SmartRepliesResponse {
+  success: boolean
+  replies: string[]
+  message?: string
+  error?: string
+}

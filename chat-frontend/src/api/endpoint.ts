@@ -18,4 +18,7 @@ export const ENDPOINTS = {
     `${API_BASE_URL}/${groupId}/messages`,
   UPLOAD: import.meta.env.VITE_UPLOAD_URL || `${API_BASE_URL}/upload`,
   UPLOAD_URL: `${API_BASE_URL}/api/files/upload-url`,
+  PREDICT_TYPING: `${API_BASE_URL}/predict-typing`,
+  SMART_REPLIES: `${API_BASE_URL}/smart-replies`,
+  TRANSLATE: `${API_BASE_URL}/translate`,
 } as const
