@@ -20,7 +20,7 @@ const startServer = async () => {
 
     const server = http.createServer(app);
     const io = initSocket(server);
-    app.set("io", io);
+    app.set("io", io)
 
     server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
